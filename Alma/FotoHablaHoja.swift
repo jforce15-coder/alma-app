@@ -8,7 +8,7 @@ import UIKit
 ///   · De dónde: el carrete (PhotosPicker, sin pedir acceso a toda la fototeca) o una selfie con la cámara de adelante.
 ///   · Al ponerla, el teléfono la lee (FotoHablaLectura, unas décimas, fuera del hilo principal) y dice en una línea si «Tu
 ///     foto va a hablar», «se mueve, sin labios» o «Hablarán los ojos de Alma» (H3). La vista previa ya se mueve con el estilo
-///     que Juan eligió (B · Vivo, FotoHablaReglas.estiloElegido).
+///     que Juan eligió (A · Sutil, FotoHablaReglas.estiloElegido).
 ///   · Con varias caras, pregunta «¿Cuál eres tú?» y la persona toca la suya (H4); Alma nunca la elige sola.
 ///   · «Mi foto habla» se apaga en un toque (H8): la foto se queda quieta en todas partes.
 ///   · Quitar la foto borra también su mapa.

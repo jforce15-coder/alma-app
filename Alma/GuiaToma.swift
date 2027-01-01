@@ -1,13 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// **Guía de la toma** (Juan, 18-dic-2026, banco del proyecto «Moments · Guía de la toma»: eligió B · Guía con flecha; lógica
+/// **Guía de la toma** (Juan, 1-ene-2027, banco «Guía de la toma»: eligió A · Línea viva, solo líneas y una palabra; lógica
 /// pura en GuiaTomaReglas.swift). Encima de la imagen en vivo de Moments: la línea que Alma encontró (simetría, reflejo o capas),
-/// la meta punteada y una flecha hacia donde mover el teléfono; alineada, la línea se pone ámbar, dice «LISTA» y da un
-/// toquecito. Con las referencias de composición (marco, líneas guía, tercios y primer plano) lo hallado es un punto: las
-/// esquinas del marco, los rayos que se juntan, un anillo en el sujeto o una rayita a la altura de sus ojos, y la meta es una
-/// cruz punteada (o la línea del tercio de arriba). Un Canvas y un texto, sin bucle de animación propio (se redibuja con cada lectura, 4 por segundo) y sin recibir
-/// toques. Nunca llega al archivo. La lectura la hace MedidorCuadros (CamaraEnVivo.swift) con la luz del cuadro, en el teléfono.
+/// pegada a la toma, las rayas punteadas de su meta y el nombre de la composición. Sin flechas: la línea se aclara al acercarse a
+/// la raya y, alineada, se asienta (más gruesa), la palabra lleva un punto ámbar y da un toquecito. Con las referencias de
+/// composición (marco, líneas guía, tercios y primer plano) lo hallado son las esquinas del marco, los rayos que se juntan, un
+/// anillo en el sujeto o una rayita a la altura de sus ojos, y las rayas se cruzan en la meta. Un Canvas y un texto, sin bucle de
+/// animación propio (se redibuja con cada lectura, 4 por segundo) y sin recibir toques. Nunca llega al archivo. La lectura la
+/// hace MedidorCuadros (CamaraEnVivo.swift) con la luz del cuadro, en el teléfono. Hacia dónde mover lo dice VoiceOver.
 
 /// Lo que la guía muestra ahora, en el hilo principal. Solo la observa GuiaTomaVista: la pantalla de la cámara no se
 /// redibuja entera 4 veces por segundo, y la guía solo cuando cambia lo que se ve (`dibujo`).
@@ -88,6 +89,16 @@ struct GuiaTomaVista: View {
         var caja: T.Rect? = nil
         var rayos: [Double] = []
 
+        /// Lo que le falta a lo hallado para llegar a su meta y las rayas que la muestran.
+        var falta: Double {
+            guard let p = punto, let m = metaPunto else { return abs(eje - meta) }
+            return p.distancia(m)
+        }
+        var rayas: T.Rayas {
+            guard let p = punto, let m = metaPunto else { return T.rayas(tipo, meta: meta) }
+            return T.rayas(tipo, p, meta: m)
+        }
+
         /// `antes`: lo que se pintaba (para la meta de capas y el margen de LISTA). El eje se redondea a 1/500 de la
         /// pantalla: lo que no se nota no redibuja.
         init?(_ e: T.Estado, imagen: CGSize, vista: CGSize, antes: Dibujo? = nil) {
@@ -131,14 +142,14 @@ struct GuiaTomaVista: View {
     var body: some View {
         GeometryReader { g in
             let lista = vivo.dibujo?.flecha == .lista
-            // Una cosa a la vez: con el camino a la vista, la composición solo queda si ya está lista (ámbar), y sin letra.
+            // Una cosa a la vez: con el camino a la vista, la composición solo queda si ya está lista, tenue y sin letra.
             let camino = movimiento.seVe
             let d = camino && !lista ? nil : vivo.dibujo
             ZStack(alignment: .top) {
                 if let d {
-                    Canvas { ctx, s in pintar(ctx, s, d) }
+                    Canvas { ctx, s in pintar(ctx, s, d, deFondo: camino) }
                     if !camino {
-                        TrazoGuia.etiqueta(T.etiqueta(d.tipo, d.flecha), lista ? EstiloCamara.ambar : EstiloCamara.crema)
+                        palabra(d.tipo.nombre, lista: lista)
                             // Bajo el chip del rollo (12 de margen + unos 30 del chip + 10); los datos y el histograma van abajo.
                             .padding(.top, bajan + 48)
                     }
@@ -152,88 +163,55 @@ struct GuiaTomaVista: View {
         .accessibilityHidden(true)   // VoiceOver la oye en el valor del visor y en un aviso al cambiar (GuiaTomaVivo)
     }
 
-    private func pintar(_ ctx: GraphicsContext, _ s: CGSize, _ d: Dibujo) {
-        if d.tipo.dePunto { pintarPunto(ctx, s, d); return }
-        let lista = d.flecha == .lista
-        let vertical = d.tipo == .simetria
-        let w = s.width, h = s.height
-        // Un punto de la línea: en simetría la x, en reflejo y capas la y.
-        let pos = { (v: Double) in CGFloat(v) * (vertical ? w : h) }
-        // El centro es del nivel: una línea a lo ancho que pasa por él le deja un hueco de ±44 pt si el nivel está puesto.
-        func linea(_ v: Double) -> Path {
-            var p = Path()
-            let y = pos(v)
-            if vertical { p.move(to: CGPoint(x: y, y: 0)); p.addLine(to: CGPoint(x: y, y: h)) }
-            else if nivel, abs(y - h / 2) < 12 {
-                p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w / 2 - 44, y: y))
-                p.move(to: CGPoint(x: w / 2 + 44, y: y)); p.addLine(to: CGPoint(x: w, y: y))
-            } else { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
-            return p
-        }
-        let color = lista ? EstiloCamara.ambar : EstiloCamara.crema
-        let ancho: CGFloat = lista ? 3 : 2
-
-        // Las otras orillas de las capas, tenues.
-        for c in d.capas { TrazoGuia.pintar(ctx, linea(c), EstiloCamara.crema.opacity(0.55), ancho: 1, sombra: 0.25) }
-
-        // La meta punteada (se va al quedar lista).
-        if !lista {
-            // Crema: el ámbar es solo de «quedó bien» (como el nivel).
-            TrazoGuia.pintar(ctx, linea(d.meta), EstiloCamara.crema.opacity(0.85), ancho: 1.5, raya: [5, 8])
-        }
-
-        // La línea hallada y sus marquitas de espejo. Las marquitas y la flecha de simetría van más abajo que el nivel
-        // (0,62 del alto).
-        let e = pos(d.eje)
-        let alto = h * 0.62
-        var l = linea(d.eje)
-        if d.tipo == .simetria {
-            for lado in [-1.0, 1.0] as [CGFloat] {
-                l.move(to: CGPoint(x: e + lado * 5, y: alto)); l.addLine(to: CGPoint(x: e + lado * 13, y: alto))
+    /// La palabra, con su fondo para leerse sobre claro. El punto ámbar («quedó bien», como el nivel) tiene su lugar siempre:
+    /// la palabra no se corre al aparecer.
+    private func palabra(_ t: String, lista: Bool) -> some View {
+        Text(t).font(EstiloCamara.texto(15, .semibold)).foregroundStyle(EstiloCamara.crema)
+            .lineLimit(1)
+            .padding(.horizontal, 22).padding(.vertical, 5)
+            .overlay(alignment: .leading) {
+                Circle().fill(EstiloCamara.ambar).frame(width: 6, height: 6).padding(.leading, 9).opacity(lista ? 1 : 0)
             }
-        } else if d.tipo == .reflejo {
-            for x in (nivel ? [0.2, 0.8] : [0.25, 0.5, 0.75]) as [CGFloat] {
-                for lado in [-1.0, 1.0] as [CGFloat] {
-                    l.move(to: CGPoint(x: w * x, y: e + lado * 4)); l.addLine(to: CGPoint(x: w * x, y: e + lado * 10))
-                }
-            }
-        }
-        TrazoGuia.pintar(ctx, l, color, ancho: ancho)
-
-        // La flecha, entre la línea y la meta (o al lado de la línea si están muy cerca).
-        guard !lista else { return }
-        let m = pos(d.meta)
-        let hacia: CGFloat = m > e ? 1 : -1
-        let entre = abs(m - e) >= 24 ? (e + m) / 2 : e + hacia * 14
-        let centro = vertical ? CGPoint(x: entre, y: alto) : CGPoint(x: w * 0.25, y: entre)
-        TrazoGuia.flecha(ctx, centro, d.flecha)
+            .background(Capsule().fill(.black.opacity(0.45)))
     }
 
-    /// Marco, líneas guía, tercios y primer plano: lo hallado (esquinas, rayos, anillo o rayita), la meta punteada y la flecha
-    /// entre los dos. Alineado: ámbar y sin meta.
-    private func pintarPunto(_ ctx: GraphicsContext, _ s: CGSize, _ d: Dibujo) {
-        guard let p0 = d.punto, let m0 = d.metaPunto else { return }
+    /// Las rayas de la meta y, encima, lo hallado. `deFondo`: manda el camino de la Guía de movimiento.
+    private func pintar(_ ctx: GraphicsContext, _ s: CGSize, _ d: Dibujo, deFondo: Bool) {
         let lista = d.flecha == .lista
         let w = s.width, h = s.height
-        let p = CGPoint(x: p0.x * w, y: p0.y * h), m = CGPoint(x: m0.x * w, y: m0.y * h)
-        let color = lista ? EstiloCamara.ambar : EstiloCamara.crema
-        let ancho: CGFloat = lista ? 3 : 2
-
-        // La meta: una cruz punteada chica (±8 pt); en primer plano, la línea del tercio de arriba a lo ancho.
-        if !lista {
-            var meta = Path()
-            if d.tipo == .primerPlano {
-                meta.move(to: CGPoint(x: 0, y: m.y)); meta.addLine(to: CGPoint(x: w, y: m.y))
-            } else {
-                meta.move(to: CGPoint(x: m.x - 8, y: m.y)); meta.addLine(to: CGPoint(x: m.x + 8, y: m.y))
-                meta.move(to: CGPoint(x: m.x, y: m.y - 8)); meta.addLine(to: CGPoint(x: m.x, y: m.y + 8))
+        // El centro es del nivel: una línea a lo ancho que pasa por él le deja un hueco de ±44 pt si el nivel está puesto.
+        func aLoAncho(_ v: Double, _ p: inout Path) {
+            let y = CGFloat(v) * h
+            p.move(to: CGPoint(x: 0, y: y))
+            if nivel, abs(y - h / 2) < 12 {
+                p.addLine(to: CGPoint(x: w / 2 - 44, y: y)); p.move(to: CGPoint(x: w / 2 + 44, y: y))
             }
-            TrazoGuia.pintar(ctx, meta, EstiloCamara.crema.opacity(0.85), ancho: 1.5, raya: [5, 8])
+            p.addLine(to: CGPoint(x: w, y: y))
+        }
+        func deArribaAbajo(_ v: Double, _ p: inout Path) {
+            p.move(to: CGPoint(x: CGFloat(v) * w, y: 0)); p.addLine(to: CGPoint(x: CGFloat(v) * w, y: h))
         }
 
-        // Lo hallado.
+        // La meta: las rayas punteadas (se van al quedar lista).
+        if !lista {
+            let rayas = d.rayas
+            var meta = Path()
+            for x in rayas.x { deArribaAbajo(x, &meta) }
+            for y in rayas.y { aLoAncho(y, &meta) }
+            TrazoGuia.pintar(ctx, meta, EstiloCamara.crema.opacity(0.7), ancho: 1.5, raya: [5, 8])
+        }
+
+        // Lo hallado, pegado a la toma.
         var l = Path()
         switch d.tipo {
+        case .simetria: deArribaAbajo(d.eje, &l)
+        case .reflejo: aLoAncho(d.eje, &l)
+        case .capas:
+            aLoAncho(d.eje, &l)
+            // Las otras orillas, tenues.
+            var otras = Path()
+            for c in d.capas { aLoAncho(c, &otras) }
+            TrazoGuia.pintar(ctx, otras, EstiloCamara.crema.opacity(0.55), ancho: 1, sombra: 0.25)
         case .marco:
             // Las esquinas finas del marco de adentro (el mismo largo que las marcas de lo que Alma ve).
             if let c = d.caja {
@@ -244,33 +222,26 @@ struct GuiaTomaVista: View {
                 }
             }
         case .lineas:
-            // Los rayos, tenues, desde el punto de fuga hasta el borde; y un círculo de 5 pt en el punto.
-            var rayos = Path()
-            let largo = (w * w + h * h).squareRoot()
+            // Los rayos, desde donde se juntan hasta el borde.
+            let p = punto(d, w, h), largo = (w * w + h * h).squareRoot()
             for a in d.rayos {
                 let dx = CGFloat(cos(a)) * w, dy = CGFloat(sin(a)) * h
                 let n = max(0.001, (dx * dx + dy * dy).squareRoot())
-                rayos.move(to: p); rayos.addLine(to: CGPoint(x: p.x + dx / n * largo, y: p.y + dy / n * largo))
+                l.move(to: p); l.addLine(to: CGPoint(x: p.x + dx / n * largo, y: p.y + dy / n * largo))
             }
-            TrazoGuia.pintar(ctx, rayos, (lista ? EstiloCamara.ambar : EstiloCamara.crema).opacity(0.65), ancho: 1.2, sombra: 0.3)
-            l.addEllipse(in: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
         case .tercios:
-            l.addEllipse(in: CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20))
+            let p = punto(d, w, h)
+            l.addEllipse(in: CGRect(x: p.x - 20, y: p.y - 20, width: 40, height: 40))
         case .primerPlano:
             // Una rayita a la altura de los ojos, del ancho del sujeto (como mucho el 40 % de la pantalla).
-            let medio = min(0.4 * w, CGFloat(d.caja?.ancho ?? 0.3) * w) / 2
+            let p = punto(d, w, h), medio = min(0.4 * w, CGFloat(d.caja?.ancho ?? 0.3) * w) / 2
             l.move(to: CGPoint(x: p.x - medio, y: p.y)); l.addLine(to: CGPoint(x: p.x + medio, y: p.y))
-        default: break
         }
-        TrazoGuia.pintar(ctx, l, color, ancho: ancho)
+        TrazoGuia.pintar(ctx, l, EstiloCamara.crema.opacity(deFondo ? 0.55 : T.claridad(falta: d.falta, lista: lista)),
+                         ancho: deFondo ? 1 : lista ? 3 : 2)
+    }
 
-        // La flecha, en el medio entre el punto y la meta (o a 14 pt del punto si están muy cerca).
-        guard !lista else { return }
-        let dx = m.x - p.x, dy = m.y - p.y, dist = (dx * dx + dy * dy).squareRoot()
-        var centro = dist >= 24 ? CGPoint(x: (p.x + m.x) / 2, y: (p.y + m.y) / 2)
-                                : CGPoint(x: p.x + (dist > 0 ? dx / dist : 1) * 14, y: p.y + (dist > 0 ? dy / dist : 0) * 14)
-        // El centro es del nivel: si la flecha cae encima, baja 44 pt.
-        if nivel, abs(centro.x - w / 2) < 44, abs(centro.y - h / 2) < 44 { centro.y = h / 2 + 44 }
-        TrazoGuia.flecha(ctx, centro, d.flecha)
+    private func punto(_ d: Dibujo, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
+        CGPoint(x: CGFloat(d.punto?.x ?? d.eje) * w, y: CGFloat(d.punto?.y ?? 0.5) * h)
     }
 }
