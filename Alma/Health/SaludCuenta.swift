@@ -13,6 +13,7 @@ enum SaludCuenta {
         guard !SaludCuentaReglas.sigue(antes, quien), antes != nil || puede else { return }
         Task { @MainActor in
             if antes != nil {
+                CuerpoPropioModelo.shared.cierra()
                 NotificationCenter.default.post(name: .cerrarSalud, object: nil)
                 EscenaSalud.shared.corta()
             }

@@ -109,13 +109,56 @@ di(pide("alma-cuerpo://figura/") == .pagina && pide("alma-cuerpo://figura/pieza/
 for s in ["https://figura/", "alma-cuerpo://otro/", "alma-cuerpo://figura/pieza/../foto", "alma-cuerpo://figura/pieza/", "alma-cuerpo://figura/x", "alma-cuerpo://figura/?a=1", "file:///etc/hosts"] { di(pide(s) == nil, "\(s) no existe") }
 di(R.capa(pinto: false, fallo: false) == .foto && R.capa(pinto: true, fallo: false) == .tresD && R.capa(pinto: true, fallo: true) == .foto, "primero la foto; el 3D cuando ya pintó")
 di(R.arma(hayMotor: true, tapada: false, aLaVista: true, caidas: 1) && !R.arma(hayMotor: true, tapada: false, aLaVista: true, caidas: 2) && !R.arma(hayMotor: false, tapada: false, aLaVista: true, caidas: 0), "si se cae dos veces, se queda la foto")
-di([R.Fallo.noEsFigura, .muyPesada, .rota, .masNueva, .sinLentes, .sinEspacio, .noSeGuardo].allSatisfy { !$0.texto.isEmpty && !$0.texto.contains("—") }, "cada falla se dice")
+di([R.Fallo.noEsFigura, .muyPesada, .rota, .masNueva, .sinLentes, .sinCara, .sinEspacio, .noSeGuardo].allSatisfy { !$0.texto.isEmpty && !$0.texto.contains("—") }, "cada falla se dice")
 
 // La foto llena cualquier pantalla y la cabeza (del 15 % al 30 % de la foto) nunca se corta.
 for (a, h) in [(390.0, 844.0), (375, 667), (440, 956), (844, 390), (667, 375), (834, 1194), (1194, 834), (1024, 1366), (507, 1210)] {
     let e = R.encuadre(ancho: a, alto: h)
     di(e.alto >= 1 && e.alto - e.sube >= 1 - 1e-9 && 0.15 * e.alto >= e.sube && 0.30 * e.alto - e.sube <= 0.62, "en \(Int(a))x\(Int(h)) la foto llena y la cabeza se ve")
 }
+
+// La ropa es regla fija: de cuerpo entero, siempre con short y con la parte de arriba. Un maniquí de dibujo, vestido o no.
+typealias Color = (Int, Int, Int)
+let ma = 234, mh = 506, fondo: Color = (232, 224, 212), tela: Color = (56, 60, 66), claras: [Color] = [(226, 178, 150), (160, 110, 82), (62, 42, 32)]
+func maniqui(piel: Color, top: Color?, short: Color?, fondo f: Color = fondo, cara: Color? = nil) -> [UInt8] {
+    var px = [UInt8](repeating: 255, count: ma * mh * 4)
+    for y in 0..<mh { for x in 0..<ma {
+        let u = Double(x) / Double(ma), v = Double(y) / Double(mh), d = abs(u - 0.5)
+        var c = f
+        if d < 0.10, v > 0.165, v < 0.32 { c = cara ?? piel }
+        if v >= 0.30, v < 0.66, d < 0.18 { c = top ?? piel }
+        if v >= 0.32, v < 0.68, d >= 0.22, d < 0.32 { c = piel }
+        if v >= 0.655, v < 0.81, d < 0.20, v < 0.71 || d > 0.02 { c = short ?? piel }
+        if v >= 0.81, d < 0.18, d > 0.03 { c = piel }
+        let i = (y * ma + x) * 4
+        px[i] = UInt8(c.0); px[i + 1] = UInt8(c.1); px[i + 2] = UInt8(c.2)
+    } }
+    return px
+}
+func mira(_ p: [UInt8], _ a: Int = ma, _ h: Int = mh) -> (R.Visto?, [UInt8]) { var q = p; return (try? R.cuida(&q, ancho: a, alto: h), q) }
+/// ¿Queda algún punto que no sea fondo del hombro para abajo?
+func limpioAbajo(_ p: [UInt8], _ f: Color = fondo) -> Bool {
+    for y in Int(0.35 * Double(mh))..<mh { for x in 0..<ma { let i = (y * ma + x) * 4; if abs(Int(p[i]) - f.0) + abs(Int(p[i + 1]) - f.1) + abs(Int(p[i + 2]) - f.2) > 3 { return false } } }
+    return true
+}
+for piel in claras {
+    let vestido = maniqui(piel: piel, top: tela, short: tela), (v, q) = mira(vestido)
+    di(v == .entero && q == vestido, "con short y con la parte de arriba sale entero y sin tocar, con la piel \(piel)")
+    for (que, t, s) in [("sin nada", nil, nil), ("sin short", tela, nil), ("sin la parte de arriba", nil, tela)] as [(String, Color?, Color?)] {
+        let (v, q) = mira(maniqui(piel: piel, top: t, short: s))
+        di(v == .busto && limpioAbajo(q), "\(que), con la piel \(piel): solo el busto")
+        di(Array(q.prefix(ma * 4 * Int(0.29 * Double(mh)))) == Array(maniqui(piel: piel, top: t, short: s).prefix(ma * 4 * Int(0.29 * Double(mh)))), "la cara queda como vino")
+    }
+}
+di(mira(maniqui(piel: claras[0], top: tela, short: (196, 150, 124))).0 == .busto, "un short del color de la piel no cuenta")
+di(mira(maniqui(piel: claras[0], top: tela, short: tela, fondo: (30, 30, 32))).0 == .busto, "con el fondo igual de oscuro no se sabe: solo el busto")
+di(mira(maniqui(piel: (120, 120, 120), top: nil, short: nil)).0 == nil, "en blanco y negro, o sin cara en su lugar, no se abre")
+di(mira(maniqui(piel: claras[0], top: tela, short: tela, cara: fondo)).0 == nil && mira([UInt8](repeating: 9, count: 400), 10, 10).0 == nil && mira([], ma, mh).0 == nil && mira([], 0, 0).0 == nil, "otra forma u otro tamaño no se abre")
+do {
+    let f = try R.lee(arma(valores: ["ropa": "ninguna", "ropa.short": 0, "prenda": 0, "Top".lowercased(): 0, "tope": 2, "tono": [0.7, 0.5, 0.4]]), huella: huella)
+    let v = (try JSONSerialization.jsonObject(with: f.cabecera) as! [String: Any])["valores"] as! [String: Any]
+    di(Set(v.keys) == ["tope", "tono"], "de la ropa no opina el archivo: \(v.keys.sorted())")
+} catch { di(false, "un archivo que habla de ropa se abre sin esa parte (\(error))") }
 
 // Basura al azar: nunca se cae.
 var g = SystemRandomNumberGenerator()

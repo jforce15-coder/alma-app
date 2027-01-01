@@ -31,6 +31,8 @@ struct SaludVista: View {
     @State private var miCuerpo = false
     @State private var detalle: Medida?
     @State private var conexion = false
+    /// Alma no está al frente o la pantalla se graba: los signos se tapan con la figura.
+    @State private var tapada = UIScreen.main.isCaptured
     @Environment(\.accessibilityReduceMotion) private var quieto
 
     var body: some View {
@@ -101,6 +103,7 @@ struct SaludVista: View {
         }
         .foregroundStyle(Tinta.tinta)
         .enSuPantalla(escena == nil)
+        .modifier(CuerpoPropioTapa(tapada: $tapada))
         .onAppear { m.cargar(); vitales.leer() }
         .onAppear { if (ProcessInfo.processInfo.environment["CAPTURA"] ?? "").hasPrefix("cuenta") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { miCuerpo = true } } }
         .onChange(of: fase) { _, f in if f == .active { m.cargar() } }
@@ -166,12 +169,12 @@ struct SaludVista: View {
     /// Un signo junto a la silueta: grande y legible, sobre vidrio para que se lea con la neblina o el cuerpo detrás. Con cifra,
     /// abre su detalle; si falta, el toque lo resuelve.
     private func dato(_ c: SignosVitalesReglas.Signo) -> some View {
-        Vidrio { SignoVitalDentro(s: c, latido: vitales.latido(m)) }
+        Vidrio { if tapada { Text("Oculto").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) } else { SignoVitalDentro(s: c, latido: vitales.latido(m)) } }
             .frame(height: CGFloat(SaludPortadaReglas.altoDato))
             .boton { resuelve(c) }
-            .disabled(c.accion == .nada)
-            .accessibilityLabel(c.voz)
-            .accessibilityHint(pista(c.accion))
+            .disabled(tapada || c.accion == .nada)
+            .accessibilityLabel(tapada ? "Signo oculto: Alma no está al frente o se graba la pantalla" : c.voz)
+            .accessibilityHint(tapada ? "" : pista(c.accion))
     }
     private func resuelve(_ c: SignosVitalesReglas.Signo) {
         switch c.accion {
@@ -521,6 +524,22 @@ enum Medida: String, Identifiable {
     var id: String { rawValue }
 }
 
+/// Una página de datos de Health con la misma tapa de la figura (CuerpoPropioTapa): tapada, no se ve, no se toca y no se lee en voz alta.
+struct SaludTapa: ViewModifier {
+    @State private var tapada = UIScreen.main.isCaptured
+    func body(content: Content) -> some View {
+        content
+            .opacity(tapada ? 0 : 1).allowsHitTesting(!tapada).accessibilityHidden(tapada)
+            .overlay {
+                if tapada {
+                    Text("Tus datos se ocultan si sales de Alma o se graba la pantalla.").font(Tipo.sans(16)).multilineTextAlignment(.center)
+                        .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel.ignoresSafeArea())
+                }
+            }
+            .modifier(CuerpoPropioTapa(tapada: $tapada))
+    }
+}
+
 struct DetalleVista: View {
     @ObservedObject var m: SaludModelo
     let medida: Medida
@@ -562,6 +581,7 @@ struct DetalleVista: View {
                 .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 30)
             }
         }
+        .modifier(SaludTapa())
         .foregroundStyle(Tinta.tinta)
         .background(Tinta.papel)
         .presentationDragIndicator(.visible)

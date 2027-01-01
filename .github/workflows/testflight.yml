@@ -3543,6 +3543,10 @@ jobs:
           pide Alma/Health/EscenaSalud.swift 'guard EscenaSalud.encendida, let meta'
           pide Alma/VozNativa.swift 'SaludCuenta.cambio(desde: salud)'; pide "$P" 'LoDeHoy.shared.salir(); SaludCuenta.cambio(desde: salud)'
           pide Alma/Health/SaludVista.swift 'publisher(for: .cerrarSalud)) { _ in bajaTodo(); revisar = nil; cierra() }'
+          pide Alma/Health/SaludCuenta.swift 'CuerpoPropioModelo.shared.cierra()'
+          # Los signos y las páginas de datos llevan la misma tapa de la figura: Alma no está al frente o la pantalla se graba.
+          pide Alma/Health/SaludVista.swift '.modifier(CuerpoPropioTapa(tapada: $tapada))'; pide Alma/Health/SaludVista.swift 'Vidrio { if tapada { Text("Oculto")'; pide Alma/Health/SaludMasDatos.swift '.modifier(SaludTapa())'
+          [ "$(trozo Alma/Health/SaludVista.swift 'struct DetalleVista: View {' '@ViewBuilder private func contenido' | grep -cF '.modifier(SaludTapa())')" = 1 ] || falta Alma/Health/SaludVista.swift '.modifier(SaludTapa()) en DetalleVista'
           if grep -rnE '[^A-Za-z]SaludVista\(' Alma Clubs Moments --include='*.swift' | grep -vE '^Alma/(ContentView|Health/EscenaSalud)\.swift:' | grep .; then falta Alma/Health/SaludVista.swift 'SaludVista solo se abre desde ContentView y la escena'; fi
           xcrun swiftc Alma/Health/SaludCuentaReglas.swift Pruebas/SaludCuenta/main.swift -o /tmp/salud-cuenta && /tmp/salud-cuenta
 
@@ -3560,8 +3564,8 @@ jobs:
             echo "::error file=$V::La figura propia se queda en el teléfono: sin red, puente, Fotos, portapapeles, compartir, registros ni capturas."; exit 1
           fi
           if grep -nE 'https?:|eval\(|new Function|WebSocket|sendBeacon|XMLHttpRequest|localStorage|indexedDB|import\(|window[.]open' "$W"/cuerpo-visor.*; then echo "::error file=$W/cuerpo-visor.js::El visor no tiene red, no guarda nada y no corre código que llegue de afuera."; exit 1; fi
-          for q in 'private enum CuerpoPropioGuardado' 'isExcludedFromBackup = true' 'FileProtectionType.complete' '.completeFileProtection' 'try R.lee(d, huella: huella)' 'd.count <= R.maxArchivo'; do
-            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: la figura va cifrada, fuera de iCloud, con tope de tamaño y revisada al traerla y al abrirla."; exit 1; }
+          for q in 'private enum CuerpoPropioGuardado' 'isExcludedFromBackup = true' 'FileProtectionType.complete' '.completeFileProtection' 'try R.lee(d, huella: huella)' 'd.count <= R.maxArchivo' 'foto: try foto(d.subdata(' 'if try R.cuida(&px, ancho: a, alto: h) == .entero { return UIImage(cgImage: i) }' 'guard mio == turno else { CuerpoPropioGuardado.borra(.nueva); return }' 'func cierra() { turno += 1; trayendo = false; aviso = nil; descarta(); suelta() }'; do
+            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: la figura va cifrada, fuera de iCloud, con tope de tamaño y revisada al traerla y al abrirla; su foto pasa por la regla de la ropa (R.cuida) y, si la cuenta cambia, lo que se traía se cancela y se borra."; exit 1; }
           done
           for q in 'websiteDataStore = .nonPersistent()' 'R.pedido(a.request.url) == .pagina && a.targetFrame?.isMainFrame == true ? .allow : .cancel' '"Content-Security-Policy": R.candado' 'EscaneoReglas.tapada(' 'willResignActiveNotification)) { _ in tapada = true }' 'capturedDidChangeNotification' 'if tapada {' 'coordinator.suelta()' 'didReceiveMemoryWarningNotification' 'Pildora("Usar esta") { m.usa() }' 'BodyParts3D, © The Database Center for Life Science'; do
             grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la página no sale de la app, el cuerpo se tapa y se suelta, nada reemplaza a la figura sin verla y el crédito se ve."; exit 1; }
