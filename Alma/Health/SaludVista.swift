@@ -38,7 +38,8 @@ struct SaludVista: View {
             let s = g.safeAreaInsets, filas = SaludPortadaReglas.filas(vitales.signos(m))
             let ancho = g.size.width + s.leading + s.trailing, alto = g.size.height + s.top + s.bottom
             let alLado = SaludPortadaReglas.alLado(ancho: Double(ancho), alto: Double(alto), orilla: Double(max(s.leading, s.trailing)),
-                                                    arriba: Double(s.top), abajo: Double(s.bottom))
+                                                    arriba: Double(s.top), abajo: Double(s.bottom),
+                                                    silueta: escena != nil && ancho > alto ? SaludPortadaReglas.siluetaEscena : SaludPortadaReglas.silueta)
             let margen = CGFloat(SaludPortadaReglas.margen), columna = CGFloat(SaludPortadaReglas.columna)
             // De pie, los datos y el botón van en una franja centrada (en el iPad no se estiran de lado a lado).
             let franja = max(0, min(g.size.width - margen * 2, 560)), lado = alLado ? margen : (g.size.width - franja) / 2

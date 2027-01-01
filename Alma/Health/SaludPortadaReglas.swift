@@ -67,6 +67,9 @@ enum SaludPortadaReglas {
     /// De cerca, la silueta ocupa a lo ancho hasta esta parte del alto del cubo (los hombros, en AvatarReglas: la prueba
     /// comprueba que ninguna parte del escaneo pasa de aquí).
     static let silueta = 0.8
+    /// En la escena acostada el menú de la página ocupa un lado y ya no cabe todo: se aparta la cara, y los hombros pasan por detrás del
+    /// vidrio de las tarjetas. Sin esto los datos iban abajo y tapaban la figura entera.
+    static let siluetaEscena = 0.3
     /// La columna de datos al lado de la silueta: su ancho y el aire que lleva a cada lado (pt).
     static let columna = 150.0, margen = 24.0
     /// El alto de cada dato, el hueco entre dos, y lo que la portada ocupa arriba (la firma) y abajo (pt).
@@ -76,7 +79,7 @@ enum SaludPortadaReglas {
     /// (quitando la orilla que el teléfono se guarda a los lados, arriba y abajo: la cámara, las esquinas, la barra) y la
     /// columna entera cabe a lo alto, debajo de la firma. Si no, van abajo, en fila, sobre la neblina. Así sirve en iPhone y
     /// iPad, de pie y acostado, y en una ventana partida. `ancho` y `alto` son los de la pantalla entera (los del cubo).
-    static func alLado(ancho: Double, alto: Double, orilla: Double, arriba: Double = 0, abajo: Double = 0, cuantos n: Int = porFila) -> Bool {
+    static func alLado(ancho: Double, alto: Double, orilla: Double, arriba: Double = 0, abajo: Double = 0, cuantos n: Int = porFila, silueta: Double = silueta) -> Bool {
         guard ancho.isFinite, alto.isFinite, orilla.isFinite, arriba.isFinite, abajo.isFinite, ancho > 0, alto > 0, n > 0 else { return false }
         let libre = (ancho - alto * silueta) / 2 - max(0, orilla)
         return libre >= columna + margen && altoColumna(n) <= alto - max(0, arriba) - firma - max(pie, abajo)
