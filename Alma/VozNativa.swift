@@ -2263,6 +2263,17 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             }
             return
         }
+        // Abrir una pantalla de Alma (Juan, 1-ene-2027: «abre el área de entretenimiento en pantalla»; PantallaAlmaReglas):
+        // la pantalla de la llamada se baja y la página del inicio la abre (AlmaVoz.evento «abrir_pantalla»). La llamada
+        // sigue. Con la app fuera de la vista no se abre nada y Alma lo dice. Siempre contesta enseguida.
+        if nombre == PantallaAlmaReglas.herramienta {
+            let c = PantallaAlmaReglas.clave(p), aLaVista = UIApplication.shared.applicationState == .active
+            let r = PantallaAlmaReglas.respuesta(clave: c, aLaVista: aLaVista)
+            if let c, r.abierta { NotificationCenter.default.post(name: .manosAlma, object: nil); emitir(PantallaAlmaReglas.evento(c)) }
+            paso(PantallaAlmaReglas.paso(clave: c, abierta: r.abierta))
+            mandar(["type": "client_tool_result", "tool_call_id": id, "result": r.texto, "is_error": false])
+            return
+        }
         if ManosAlma.herramientas.contains(nombre) || nombre == "correr_atajo" || nombre == "abrir_app" || nombre == "abrir_apple_pay" {
             herramienta = true; paso("Alma usa " + nombre)
             let llamada = inicioLlamada

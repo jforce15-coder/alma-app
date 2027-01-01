@@ -1253,7 +1253,7 @@ jobs:
           grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
           # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
           D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Moments Clubs | LC_ALL=C sort | tr '\n' ' ')"
-          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/CoachModelo.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
+          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/CoachModelo.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/SessionMoments.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
       # «Qué puede este equipo» (Juan, 23-dic-2026): la voz, el dictado, el modelo de Apple y lo de hoy, en palabras simples. Lógica pura.
@@ -1470,6 +1470,16 @@ jobs:
           grep -q 'verPantalla(t, paso: "Alma sabe lo que se ve en la página")' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::El contexto de la página va por verPantalla (el mismo camino de la lectura de la página), no por otro."; exit 1; }
           grep -q 'if nombre == CocinaReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::tema_cocina se atiende en herramientaCliente y pasa a la página (emitir)."; exit 1; }
           grep -q '"tema_cocina"' Alma/CoroTrabajoReglas.swift || { echo "::error file=Alma/CoroTrabajoReglas.swift::tema_cocina no espera respuesta: sin música de espera."; exit 1; }
+
+      # Abrir una pantalla de Alma en una llamada (Juan, 1-ene-2027: «abre el área de entretenimiento en pantalla»; Hub
+      # apps-script/manos.js, abrir_pantalla): solo las de la lista, la página del inicio la abre y la llamada sigue.
+      - name: Probar abrir una pantalla de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/PantallaAlmaReglas.swift Pruebas/PantallaAlma/main.swift -o /tmp/pantalla
+          /tmp/pantalla
+          grep -q 'if nombre == PantallaAlmaReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::abrir_pantalla se atiende en herramientaCliente y pasa a la página (emitir)."; exit 1; }
+          grep -q '"abrir_pantalla"' Alma/CoroTrabajoReglas.swift || { echo "::error file=Alma/CoroTrabajoReglas.swift::abrir_pantalla contesta al instante: sin música de espera."; exit 1; }
 
       # Mandado de transporte, «llévame a casa» (Juan, 18-dic-2026; Hub Decisión 110, js/alma-transporte.js): Uber con la ruta
       # lista, la espera con lo-fi, recogido y llegaste con el GPS (nunca inventados) y la Pantalla del transporte en la página.
@@ -2835,7 +2845,7 @@ jobs:
           # Guardar en Fotos pide solo agregar; importar usa el selector del sistema (sin permiso de lectura del carrete).
           grep -qE '^\s+NSPhotoLibraryAddUsageDescription:\s*\S' project.yml || { echo "::error file=project.yml::Falta NSPhotoLibraryAddUsageDescription: guardar el video en Fotos cerraría la app."; exit 1; }
           grep -q 'requestAuthorization(for: .addOnly)' Alma/CamaraVideo.swift || { echo "::error file=Alma/CamaraVideo.swift::Guardar en Fotos pide el permiso de solo agregar (.addOnly)."; exit 1; }
-          if grep -nE 'PHPhotoLibrary\.requestAuthorization\(for: \.readWrite\)|PHAsset\.fetchAssets' Alma/Camara*.swift Alma/Momento*.swift; then echo "::error::La Cámara no lee el carrete: importa con PhotosPicker."; exit 1; fi
+          if grep -nE 'PHPhotoLibrary\.requestAuthorization\(for: \.readWrite\)|PHAsset\.fetchAssets' Alma/Camara*.swift Alma/Moment*.swift; then echo "::error::La Cámara no lee el carrete: importa con PhotosPicker."; exit 1; fi
           # Sin sonido salvo la voz: el armado nunca copia el audio de las tomas.
           test "$(grep -c 'loadTracks(withMediaType: .audio)' Alma/CamaraVideo.swift)" = 1 && grep -B2 'loadTracks(withMediaType: .audio)' Alma/CamaraVideo.swift | grep -q 'AVURLAsset(url: RollosCamara.archivo(r, v.archivo))' \
             || { echo "::error file=Alma/CamaraVideo.swift::El video sale sin sonido salvo la voz: el único audio que se copia es el de la voz del rollo."; exit 1; }
@@ -2912,9 +2922,9 @@ jobs:
           if grep -nE 'for: \.audio|AVCaptureAudioDataOutput|requestRecordPermission|AVAudioSession' Alma/CamaraEnVivo.swift; then echo "::error file=Alma/CamaraEnVivo.swift::La cámara en vivo no graba audio: el sonido de la Cámara es solo la voz encima."; exit 1; fi
           grep -q 'automaticallyConfiguresApplicationAudioSession = false' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::La cámara en vivo no toca la sesión de audio."; exit 1; }
           # Lo grabado entra al rollo (carpeta privada) por RollosCamara.agregar, igual que lo importado; nunca a Fotos directo.
-          grep -q 'rollos.agregar(u, tipo: .foto, a: rolloId)' Alma/CamaraEnVivo.swift && grep -q 'agregar(u, tipo: .video, momento: true, a: rolloId)' Alma/MomentoArmado.swift \
+          grep -q 'rollos.agregar(u, tipo: .foto, a: rolloId)' Alma/CamaraEnVivo.swift && grep -q 'agregar(u, tipo: .video, momento: true, a: rolloId, id: moment.id' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::Cada foto, video o Moment entra como toma al rollo abierto (RollosCamara.agregar; el Moment, desde Alma/MomentoArmado.swift)."; exit 1; }
-          if grep -nE 'PHPhotoLibrary|PHAssetCreationRequest|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum' Alma/CamaraEnVivo.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift; then echo "::error file=Alma/CamaraEnVivo.swift::Las tomas se quedan en el rollo: solo el video final va a Fotos (Alma/CamaraVideo.swift)."; exit 1; fi
+          if grep -nE 'PHPhotoLibrary|PHAssetCreationRequest|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum' Alma/CamaraEnVivo.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift; then echo "::error file=Alma/CamaraEnVivo.swift::A Fotos solo se llega por CamaraVideo.agregarAFotos (el video final y los Moments)."; exit 1; fi
           # El lento del Moment: AVMutableComposition + scaleTimeRange con el plan de MomentsReglas; el tramo por defecto, de la app.
           grep -q 'scaleTimeRange(lento, toDuration: CMTime(seconds: p.lentoFinal' Alma/MomentoArmado.swift && grep -q 'M.tramoPorDefecto(movimiento:' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El Moment se arma con scaleTimeRange según MomentsReglas.plan y el tramo por defecto lo elige la app."; exit 1; }
@@ -3319,6 +3329,28 @@ jobs:
             || { echo "::error file=Moments/CamaraReglas.swift::Rollo.recopilado se lee con decodeIfPresent: un rollo de antes abre igual."; exit 1; }
           xcrun swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
           /tmp/recopilado
+
+      # Las Sessions de Moments (Juan, 1-ene-2027): los Moments de una salida, juntos, y su video de un toque.
+      - name: Probar las Sessions de Moments
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'AVMutableComposition|AVAssetExportSession|URLSession|https?://|PHAsset|CLLocation|removeItem|moveItem|borrar' Moments/SessionMomentsReglas.swift Alma/SessionMoments.swift Alma/SessionMomentsVista.swift Alma/EditorialCamara.swift; then
+            echo "::error::Una Session no arma video por su cuenta (CamaraVideo), no usa la red, el carrete ni la ubicación, y no mueve ni borra Moments."; exit 1
+          fi
+          xcrun swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Alma/MomentsGuardadoReglas.swift Moments/SessionMomentsReglas.swift Pruebas/SessionMoments/main.swift -o /tmp/session-moments
+          /tmp/session-moments
+
+      # Juan, 1-ene-2027: «Necesito que se guarden automáticamente en el teléfono» (MomentsGuardadoReglas).
+      - name: Probar que los Moments se guardan solos
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'URLSession|https?://' Alma/MomentsGuardado*.swift || grep -rlE 'PHAssetCreationRequest' Alma | grep -v 'Alma/CamaraVideo.swift'; then echo "::error::Los Moments no salen a la red y a Fotos solo se llega por CamaraVideo.agregarAFotos."; exit 1; fi
+          if grep -nE 'PHAssetCollection|readWrite' Alma/CamaraVideo.swift Alma/MomentsGuardado*.swift; then echo "::error::La Cámara solo agrega a Fotos: ni álbumes ni acceso completo."; exit 1; fi
+          grep -q 'NSPrivacyAccessedAPICategoryDiskSpace' Alma/PrivacyInfo.xcprivacy || { echo "::error file=Alma/PrivacyInfo.xcprivacy::Alma mira el espacio libre: decláralo (E174.1)."; exit 1; }
+          grep -q 'MomentsGuardado.shared.apartar(u, p' Alma/CamaraEnVivo.swift && grep -q 'MomentsGuardado.shared.soltar(moment.id)' Alma/MomentoArmado.swift && grep -q 'RecopiladoVista(ver: true)' Alma/MomentsGuardado.swift \
+            || { echo "::error file=Alma/MomentsGuardado.swift::La toma se aparta antes de verse, se guarda sola si la revisión se corta, y «Tus Moments» se abre desde la cámara."; exit 1; }
+          xcrun swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Alma/MomentsGuardadoReglas.swift Pruebas/MomentsGuardado/main.swift -o /tmp/momentsguardado
+          /tmp/momentsguardado
 
       # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… y su destello a las 2 p.m.»; 17-dic-2026, en la
       # prueba del icono: A · Cielo de noche con los ojos Λ Λ de la roca chica y un círculo grande que llena casi todo el

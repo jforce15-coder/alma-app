@@ -27,12 +27,18 @@ final class RollosCamara: ObservableObject {
         return base.appendingPathComponent("Camara/Rollos", isDirectory: true)
     }
 
+    /// Los Moments recién grabados que todavía no están en su rollo (MomentsGuardado.swift), junto a los rollos.
+    nonisolated static var porGuardar: URL { raiz.deletingLastPathComponent().appendingPathComponent("PorGuardar", isDirectory: true) }
+
+    /// Las carpetas de rollos que no se pudieron leer (revivir), enteras y fuera de la lista: nada se escribe encima ni se borra.
+    nonisolated static var sinLeer: URL { raiz.deletingLastPathComponent().appendingPathComponent("RollosSinLeer", isDirectory: true) }
+
     nonisolated static func carpeta(_ id: UUID) -> URL { raiz.appendingPathComponent(id.uuidString, isDirectory: true) }
 
     nonisolated static func archivo(_ r: R.Rollo, _ nombre: String) -> URL { carpeta(r.id).appendingPathComponent(nombre) }
 
     /// La carpeta existe y queda fuera del respaldo de iCloud (las tomas son privadas, solo en este teléfono).
-    nonisolated private static func asegurar(_ u: URL) {
+    nonisolated static func asegurar(_ u: URL) {
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         var v = URLResourceValues()
         v.isExcludedFromBackup = true
@@ -56,31 +62,54 @@ final class RollosCamara: ObservableObject {
         rollos = leidos.filter { !R.vacio($0) }.sorted { $0.numero > $1.numero }
     }
 
-    private func escribir(_ r: R.Rollo) {
+    /// Escribe el rollo en el teléfono y dice si se pudo.
+    @discardableResult
+    private func escribir(_ r: R.Rollo) -> Bool {
         let d = Self.carpeta(r.id)
         Self.asegurar(Self.raiz)
         Self.asegurar(d)
-        if let data = try? JSONEncoder().encode(r) {
-            try? data.write(to: d.appendingPathComponent("rollo.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard let data = try? JSONEncoder().encode(r) else { return false }
+        return (try? data.write(to: d.appendingPathComponent("rollo.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+    }
+
+    /// ¿La toma quedó en el teléfono (su archivo y su rollo escrito)? Si el rollo no alcanzó a escribirse, lo intenta otra vez.
+    func quedoEscrita(_ tomaId: UUID, en rolloId: UUID) -> Bool {
+        guard let r = rollo(rolloId), let t = r.tomas.first(where: { $0.id == tomaId }) else { return false }
+        func quedo() -> Bool {
+            let data = try? Data(contentsOf: Self.carpeta(rolloId).appendingPathComponent("rollo.json"))
+            return MomentsGuardadoReglas.quedo(t, escrito: data.flatMap { try? JSONDecoder().decode(R.Rollo.self, from: $0) },
+                                               hayArchivo: FileManager.default.fileExists(atPath: Self.archivo(r, t.archivo).path))
+        }
+        return quedo() || (guardar(r) && quedo())
+    }
+
+    /// Quita lo que dejó en la carpeta del rollo un intento que se cortó antes de anotar la toma. Si ya está anotada, no toca nada.
+    func barrerRestos(_ tomaId: UUID, en rolloId: UUID) {
+        guard rollo(rolloId)?.tomas.contains(where: { $0.id == tomaId }) != true else { return }
+        let dir = Self.carpeta(rolloId), fm = FileManager.default
+        for n in MomentsGuardadoReglas.restos(tomaId, en: (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []) {
+            try? fm.removeItem(at: dir.appendingPathComponent(n))
         }
     }
 
     func rollo(_ id: UUID) -> R.Rollo? { rollos.first { $0.id == id } }
 
     /// Guarda un cambio del rollo (orden, recorte, mood, look, gancho, voz, título). Un rollo nuevo se escribe en el teléfono
-    /// recién con su primera toma (CamaraReglas.seEscribe); antes vive solo en memoria.
-    func guardar(_ r: R.Rollo) {
-        guard let i = rollos.firstIndex(where: { $0.id == r.id }) else { return }
+    /// recién con su primera toma (CamaraReglas.seEscribe); antes vive solo en memoria. Dice si quedó escrito.
+    @discardableResult
+    func guardar(_ r: R.Rollo) -> Bool {
+        guard let i = rollos.firstIndex(where: { $0.id == r.id }) else { return false }
         rollos[i] = r
-        guard R.seEscribe(r, nuevo: nuevos.contains(r.id)) else { return }
+        guard R.seEscribe(r, nuevo: nuevos.contains(r.id)), escribir(r) else { return false }
         nuevos.remove(r.id)
-        escribir(r)
+        return true
     }
 
-    func cambiar(_ id: UUID, _ f: (inout R.Rollo) -> Void) {
-        guard var r = rollo(id) else { return }
+    @discardableResult
+    func cambiar(_ id: UUID, _ f: (inout R.Rollo) -> Void) -> Bool {
+        guard var r = rollo(id) else { return false }
         f(&r)
-        guardar(r)
+        return guardar(r)
     }
 
     // MARK: - Nuevo, soltar, borrar
@@ -94,6 +123,40 @@ final class RollosCamara: ObservableObject {
         rollos.insert(r, at: 0)
         nuevos.insert(r.id)
         return r
+    }
+
+    /// El rollo al que va un Moment apartado: si ya no está (era nuevo y la app se cerró antes de su primera toma), se hace otra
+    /// vez con su mismo id, así todos los de ese día quedan juntos. Como todo rollo nuevo, se escribe con su primera toma.
+    /// Si en el teléfono hay uno escrito con ese id, sigue ese; si no se puede leer, su carpeta se aparta entera. false: no se
+    /// pudo apartar, y entonces no se toca nada.
+    func revivir(_ id: UUID, creado: Date, look: R.Look?, retoque: R.Retoque?) -> Bool {
+        guard rollo(id) == nil else { return true }
+        let fm = FileManager.default, dir = Self.carpeta(id), escrito = dir.appendingPathComponent("rollo.json")
+        switch MomentsGuardadoReglas.alRevivir(id, hayEscrito: fm.fileExists(atPath: escrito.path), datos: try? Data(contentsOf: escrito)) {
+        case .nuevo: break
+        case .seguir(let r):
+            rollos.insert(r, at: rollos.firstIndex { $0.numero < r.numero } ?? rollos.endIndex)
+            return true
+        case .apartar:
+            Self.asegurar(Self.sinLeer)
+            let aparte = Self.sinLeer.appendingPathComponent(id.uuidString + "-" + UUID().uuidString, isDirectory: true)
+            guard (try? fm.moveItem(at: dir, to: aparte)) != nil else { return false }
+        }
+        var r = R.Rollo(id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: creado)
+        if let look { r.look = look }
+        r.retoque = retoque
+        rollos.insert(r, at: 0)
+        nuevos.insert(id)
+        return true
+    }
+
+    /// El Moment ya está en Fotos: lo recuerda su toma en todos los rollos donde está (el suyo y los Recopilados).
+    func enFotos(_ tomaId: UUID, _ identificador: String) {
+        for r in rollos where r.tomas.contains(where: { $0.id == tomaId }) {
+            cambiar(r.id) { r in
+                for i in r.tomas.indices where r.tomas[i].id == tomaId { r.tomas[i].enFotos = identificador }
+            }
+        }
     }
 
     /// ¿Es el rollo nuevo de esta vez (sin tomas todavía)?
@@ -165,18 +228,23 @@ final class RollosCamara: ObservableObject {
 
     /// Una foto, un video o un Moment recién hecho entra como toma al rollo abierto, igual que las importadas: el archivo se
     /// mueve a la carpeta del rollo (privada, fuera del respaldo de iCloud). Un video toma la ventana del Mood; un Moment entra
-    /// entero (CamaraReglas.tomaMoment). Devuelve la toma, o nil si el archivo no sirvió (y entonces se borra).
+    /// entero (CamaraReglas.tomaMoment). Devuelve la toma, o nil si el archivo no sirvió (y entonces se borra). `fecha`: cuándo se
+    /// grabó, si no fue ahora (queda como la fecha del archivo; la lee `fecha(_:_:)`).
     @discardableResult
-    func agregar(_ origen: URL, tipo: R.TipoToma, momento: Bool = false, a rolloId: UUID) async -> R.Toma? {
+    func agregar(_ origen: URL, tipo: R.TipoToma, momento: Bool = false, a rolloId: UUID, id: UUID = UUID(), fecha: Date? = nil) async -> R.Toma? {
         guard let r0 = rollo(rolloId) else { try? FileManager.default.removeItem(at: origen); return nil }
+        // Ya entró (un segundo intento del mismo Moment): no se repite.
+        if let ya = r0.tomas.first(where: { $0.id == id }) { try? FileManager.default.removeItem(at: origen); return ya }
         let dir = Self.carpeta(r0.id)
         Self.asegurar(dir)
-        let id = UUID()
         let ext = origen.pathExtension.isEmpty ? (tipo == .foto ? "jpg" : "mov") : origen.pathExtension.lowercased()
         let nombre = (momento ? "moment-" : "toma-") + id.uuidString + "." + ext
         let destino = dir.appendingPathComponent(nombre)
+        // Lo que dejó un intento que se cortó antes de anotarse en el rollo.
+        barrerRestos(id, en: rolloId)
         do { try FileManager.default.moveItem(at: origen, to: destino) } catch { try? FileManager.default.removeItem(at: origen); return nil }
-        let toma: R.Toma
+        if let fecha { try? FileManager.default.setAttributes([.creationDate: fecha], ofItemAtPath: destino.path) }
+        var toma: R.Toma
         if tipo == .foto {
             guard let src = CGImageSourceCreateWithURL(destino as CFURL, nil), CGImageSourceGetCount(src) > 0 else { try? FileManager.default.removeItem(at: destino); return nil }
             toma = R.nuevaToma(id: id, tipo: .foto, archivo: nombre, duracion: 0, mood: r0.mood)
@@ -187,6 +255,7 @@ final class RollosCamara: ObservableObject {
                            : R.nuevaToma(id: id, tipo: .video, archivo: nombre, duracion: dur, mood: rollo(rolloId)?.mood ?? r0.mood)
         }
         guard rollo(rolloId) != nil else { try? FileManager.default.removeItem(at: destino); return nil }
+        if momento { toma.zona = TimeZone.current.identifier }
         cambiar(rolloId) { $0.tomas.append(toma) }
         return toma
     }
@@ -213,6 +282,7 @@ final class RollosCamara: ObservableObject {
         var b = base?.base
         if let base {
             b?.archivo = "base-" + tomaId.uuidString + ".mov"
+            try? FileManager.default.removeItem(at: Self.archivo(r, b?.archivo ?? ""))   // la de un intento anterior
             do { try FileManager.default.moveItem(at: base.url, to: Self.archivo(r, b?.archivo ?? "")) } catch {
                 try? FileManager.default.removeItem(at: base.url)
                 b = nil
@@ -235,17 +305,23 @@ final class RollosCamara: ObservableObject {
                 usado += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
             }
         }
-        let libre = (try? raiz.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
-        return R.cabeBase(usado: usado, nueva: nueva, libre: libre)
+        return R.cabeBase(usado: usado, nueva: nueva, libre: libre() ?? 0)
+    }
+
+    /// Lo libre en el teléfono, en bytes (nil si no se pudo leer).
+    nonisolated static func libre() -> Int64? {
+        (try? raiz.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
     }
 
     // MARK: - Recopilado (RecopiladoReglas.swift)
 
     /// Arma un Recopilado: un rollo nuevo con los Moments escogidos, en ese orden, que se edita como cualquier rollo. Cada archivo
     /// se enlaza (enlace duro: no ocupa más espacio) y, si no se puede, se copia. Los Moments de origen no se mueven ni se
-    /// borran; borrar uno de los dos rollos no toca el archivo del otro. Devuelve nil si quedaron menos de dos.
-    func recopilar(_ elegidos: [RecopiladoReglas.Elegible]) async -> R.Rollo? {
-        guard RecopiladoReglas.puedeArmar(elegidos.map(\.id)) else { return nil }
+    /// borran; borrar uno de los dos rollos no toca el archivo del otro. Devuelve nil si quedaron menos de `minimo` o si el rollo no
+    /// quedó escrito en el teléfono (tras dos intentos): entonces no sale en la lista y no se borra nada. `vestir` le pone la
+    /// receta antes de guardarlo (el video de una Session: SessionMomentsReglas.vestir).
+    func recopilar(_ elegidos: [RecopiladoReglas.Elegible], minimo: Int = RecopiladoReglas.minimo, vestir: (R.Rollo) -> R.Rollo = { $0 }) async -> R.Rollo? {
+        guard RecopiladoReglas.puedeArmar(elegidos.map(\.id), minimo: minimo) else { return nil }
         let id = UUID()
         let dir = Self.carpeta(id)
         Self.asegurar(Self.raiz)
@@ -260,14 +336,19 @@ final class RollosCamara: ObservableObject {
                 return (try? fm.copyItem(at: origen, to: destino)) != nil
             }
         }.value
-        let quedan = zip(elegidos, listos).filter { $0.1 }.map { $0.0 }
-        guard RecopiladoReglas.puedeArmar(quedan.map(\.id)) else {
+        let quedan = zip(elegidos, listos).filter { $0.1 }.map { par -> RecopiladoReglas.Elegible in
+            // La toma de ahora: pudo llegar a Fotos después de que se abrió la cuadrícula, y el Recopilado lo recuerda.
+            let e = par.0
+            let hoy = rollo(e.rollo.id)?.tomas.first { $0.id == e.id } ?? e.toma
+            return RecopiladoReglas.Elegible(rollo: e.rollo, toma: hoy, creado: e.creado)
+        }
+        guard RecopiladoReglas.puedeArmar(quedan.map(\.id), minimo: minimo) else {
             try? FileManager.default.removeItem(at: dir)
             return nil
         }
-        let r = RecopiladoReglas.armar(quedan, id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date())
+        let r = vestir(RecopiladoReglas.armar(quedan, id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date()))
+        guard escribir(r) || escribir(r) else { return nil }
         rollos.insert(r, at: 0)
-        escribir(r)
         return r
     }
 

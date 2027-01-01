@@ -36,7 +36,7 @@ revisa(C.ventana(duracion: 20, mood: .fiesta).fin - C.ventana(duracion: 20, mood
 revisa(C.ventana(duracion: 20, mood: .calma).fin - C.ventana(duracion: 20, mood: .calma).inicio == 7, "Calma: cortes de 7 s")
 revisa(C.Mood.calma.look == .suave && C.Mood.nostalgia.look == .calida && C.Mood.fiesta.look == .viva, "cada Mood pone su look")
 revisa(C.Mood.allCases.map(\.nombre) == ["Calma", "Nostalgia", "Fiesta"], "tres moods de un toque: Calma · Nostalgia · Fiesta")
-revisa(C.Look.allCases.map(\.nombre) == ["Cine", "Cálida", "Suave", "Viva", "Blanco y negro"], "cinco looks: Cine · Cálida · Suave · Viva · Blanco y negro")
+revisa(C.Look.allCases.map(\.nombre) == ["Cine", "Editorial", "Cálida", "Suave", "Viva", "Blanco y negro"], "seis looks: Cine · Editorial · Cálida · Suave · Viva · Blanco y negro")
 revisa(C.Look.allCases.allSatisfy { $0.ajuste.grano > 0 && $0.ajuste.grano <= 0.1 }, "todos los looks llevan grano suave")
 revisa(C.Look.byn.ajuste.byn && C.Look.byn.ajuste.saturacion == 0 && !C.Look.calida.ajuste.byn, "Blanco y negro sin color; los demás con color")
 revisa(C.Look.calida.ajuste.calidez > C.Look.viva.ajuste.calidez && C.Look.byn.ajuste.calidez == 0, "Cálida calienta; Blanco y negro no")
@@ -121,7 +121,7 @@ revisa(C.tramoGancho(total: 20, texto: "  ") == nil && C.tramoGancho(total: 0, t
 
 // MARK: - El título por plantilla
 
-revisa(C.Plantilla.allCases.map(\.nombre) == ["Postal", "Cartel", "Diario", "Fecha", "Sin título"], "cinco plantillas: Postal · Cartel · Diario · Fecha · Sin título")
+revisa(C.Plantilla.allCases.map(\.nombre) == ["Postal", "Cartel", "Diario", "Fecha", "Editorial", "Sin título"], "seis plantillas: Postal · Cartel · Diario · Fecha · Editorial · Sin título")
 revisa(C.campos(.postal) == [.grande, .cursiva, .chica] && C.campos(.cartel) == [.cursiva, .grande, .chica], "Postal y Cartel: grande, cursiva y línea chica")
 revisa(C.campos(.diario) == [.cursiva] && C.campos(.fecha).isEmpty && C.campos(.sinTitulo).isEmpty, "Diario: una línea; Fecha y Sin título: nada que escribir")
 revisa(!C.tituloVisible(C.Titulo(plantilla: .postal)), "una Postal sin texto no se pinta")

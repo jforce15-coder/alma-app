@@ -72,13 +72,27 @@ enum ReveladoCamara {
         m.bVector = CIVector(x: 0, y: 0, z: (1 - 0.14 * c) * (1 - f), w: 0)
         m.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
         m.biasVector = CIVector(x: f, y: f, z: f * 0.9, w: 0)
-        let img = m.outputImage ?? i
+        let img = cafe(m.outputImage ?? i, a.cafe)
         let cc = CIFilter.colorControls()
         cc.inputImage = img
         cc.saturation = Float(a.saturacion)
         cc.contrast = Float(a.contraste)
         cc.brightness = Float(a.brillo)
         return cc.outputImage ?? img
+    }
+
+    /// Las sombras a café y lo blanco a crema (Look Editorial).
+    private static func cafe(_ i: CIImage, _ k: Double) -> CIImage {
+        guard k > 0 else { return i }
+        let s = R.cafeSombra, l = R.cafeLuz
+        let m = CIFilter.colorMatrix()
+        m.inputImage = i
+        m.rVector = CIVector(x: 1 + (l.r - s.r - 1) * k, y: 0, z: 0, w: 0)
+        m.gVector = CIVector(x: 0, y: 1 + (l.g - s.g - 1) * k, z: 0, w: 0)
+        m.bVector = CIVector(x: 0, y: 0, z: 1 + (l.b - s.b - 1) * k, w: 0)
+        m.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
+        m.biasVector = CIVector(x: s.r * k, y: s.g * k, z: s.b * k, w: 0)
+        return m.outputImage ?? i
     }
 
     private static func vineta(_ i: CIImage, _ a: R.AjusteLook, marco: CGRect) -> CIImage {
