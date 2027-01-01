@@ -5,55 +5,59 @@ import UIKit
 /// Health, nativo. La portada es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos
 /// antes. Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias. Si la persona
 /// quiere ver más datos… los redirige a esas pantallas»): el cubo a pantalla completa, con fondo claro y neblina, y dentro la
-/// silueta en sombra (EscaneoAvatar: tu figura; si no hay, tu escaneo; si no, tu avatar estándar). Junto a ella, como mucho tres datos
-/// (SaludPortadaReglas: cuáles, en qué orden y si van al lado o abajo) y «Ver más datos», que abre la página de antes completa
+/// silueta en sombra (EscaneoAvatar: tu figura; si no hay, tu escaneo; si no, tu avatar estándar). Junto a ella, los
+/// signos vitales, siempre los seis, con su hora o con lo que falta (SignosVitalesModelo; SaludPortadaReglas: en qué orden y si van a los
+/// lados o abajo) y «Ver más datos», que abre la página de antes completa
 /// (SaludMasDatos); a su lado, «Mi cuerpo» (MiCuerpoVista: las medidas del gimnasio). Aquí no hay página que baje: un dedo de
 /// lado gira la silueta y nada más se mueve.
 struct SaludVista: View {
     @StateObject private var m = SaludModelo()
+    @StateObject private var vitales = SignosVitalesModelo()
+    /// La figura propia de la persona, si la trajo (CuerpoPropioModelo).
+    @ObservedObject private var propia = CuerpoPropioModelo.shared
+    @State private var miFigura = false
     @Environment(\.dismiss) private var cerrar
+    @Environment(\.scenePhase) private var fase
+    @State private var revisar: SaludPortadaReglas.Dato?
     @State private var masDatos = false
     @State private var miCuerpo = false
     @State private var detalle: Medida?
     @State private var conexion = false
 
-    /// Lo que hay ahora, para la portada: lo que falta no entra (SaludPortadaReglas no inventa ni muestra ceros).
-    private var cifras: [SaludPortadaReglas.Cifra] {
-        var hay: [SaludPortadaReglas.Dato: Double] = [:]
-        hay[.ritmo] = m.ultimo("ritmo")
-        hay[.oxigeno] = m.ultimo("oxigeno")
-        hay[.sueno] = m.sueno?.minutos
-        hay[.pasos] = m.pasos
-        hay[.hrv] = m.ultimo("hrv")
-        hay[.temperatura] = m.ultimo("temp")
-        return SaludPortadaReglas.datos(hay)
-    }
-
     var body: some View {
         GeometryReader { g in
-            let s = g.safeAreaInsets, datos = cifras
+            let s = g.safeAreaInsets, filas = SaludPortadaReglas.filas(vitales.signos(m))
             let ancho = g.size.width + s.leading + s.trailing, alto = g.size.height + s.top + s.bottom
             let alLado = SaludPortadaReglas.alLado(ancho: Double(ancho), alto: Double(alto), orilla: Double(max(s.leading, s.trailing)),
-                                                    arriba: Double(s.top), abajo: Double(s.bottom), cuantos: datos.count)
+                                                    arriba: Double(s.top), abajo: Double(s.bottom))
             let margen = CGFloat(SaludPortadaReglas.margen), columna = CGFloat(SaludPortadaReglas.columna)
             // De pie, los datos y el botón van en una franja centrada (en el iPad no se estiran de lado a lado).
             let franja = max(0, min(g.size.width - margen * 2, 560)), lado = alLado ? margen : (g.size.width - franja) / 2
             let abajo = max(s.bottom, CGFloat(SaludPortadaReglas.pie))
-            let altoFila = datos.isEmpty || alLado ? 0 : CGFloat(SaludPortadaReglas.altoDato + SaludPortadaReglas.hueco)
+            let altoFilas = alLado ? 0 : CGFloat(filas.count) * CGFloat(SaludPortadaReglas.altoDato + SaludPortadaReglas.hueco)
             ZStack {
                 // El cubo llena la pantalla; sus botones y su invitación se quedan dentro de lo que la portada deja libre.
-                EscaneoAvatar()
-                    .aire(EdgeInsets(top: s.top + CGFloat(SaludPortadaReglas.firma), leading: s.leading + lado - 12,
-                                     bottom: abajo + 52 + altoFila, trailing: s.trailing + (alLado ? margen + columna : lado - 12)))
-                    .pausa(masDatos)
-                    .pausa(miCuerpo)
-                    .ignoresSafeArea()
+                let aire = EdgeInsets(top: s.top + CGFloat(SaludPortadaReglas.firma), leading: s.leading + (alLado ? margen + columna : lado - 12),
+                                      bottom: abajo + 52 + altoFilas, trailing: s.trailing + (alLado ? margen + columna : lado - 12))
+                // Quien trajo su figura se ve a sí mismo; quien no, su escaneo o el avatar estándar.
+                if let f = propia.figura {
+                    CuerpoPropioCubo(leida: f, latido: vitales.latido(m), detenido: masDatos || miCuerpo || miFigura, aire: aire).id(f.id).ignoresSafeArea()
+                } else if !propia.buscando, !propia.trayendo || EscaneoModelo.despierta {   // con un escaneo en curso no se toca
+                    EscaneoAvatar()
+                        .aire(aire)
+                        .pausa(masDatos)
+                        .pausa(miCuerpo)
+                        .ignoresSafeArea()
+                }
+                HStack { Spacer(minLength: 0); BotonMiFigura { miFigura = true } }
+                    .padding(12).padding(aire).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
                 VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
                     firma.padding(.horizontal, margen)
                     Spacer(minLength: 0)
-                    if !alLado, !datos.isEmpty {
-                        HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(datos) { c in dato(c).frame(maxWidth: 180) } }
-                            .frame(width: franja, alignment: .leading)
+                    if !alLado {
+                        ForEach(filas.indices, id: \.self) { i in
+                            HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: franja)
+                        }
                     }
                     botones
                         .frame(width: alLado ? max(180, min(320, g.size.width - (margen + columna + 12) * 2)) : franja)
@@ -64,14 +68,18 @@ struct SaludVista: View {
                 // La portada no baja: con letra muy grande, las cifras se achican antes que cortarse.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 if alLado {
-                    // Acostado: los datos en columna, al lado de la silueta, entre la firma y el borde de abajo.
-                    VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(datos) { c in dato(c) } }
-                        .frame(width: columna)
-                        .padding(.trailing, margen)
-                        .padding(.top, CGFloat(SaludPortadaReglas.firma))
-                        .padding(.bottom, abajo - s.bottom)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    // Acostado: una columna a cada lado de la silueta, entre la firma y el borde de abajo.
+                    HStack(spacing: 0) {
+                        ForEach(filas.indices, id: \.self) { i in
+                            if i > 0 { Spacer(minLength: 0) }
+                            VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: columna)
+                        }
+                    }
+                    .padding(.horizontal, margen)
+                    .padding(.top, CGFloat(SaludPortadaReglas.firma))
+                    .padding(.bottom, abajo - s.bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
             }
         }
@@ -79,11 +87,30 @@ struct SaludVista: View {
         .foregroundStyle(Tinta.tinta)
         .statusBarHidden(false)
         .preferredColorScheme(.light)
-        .onAppear { m.cargar() }
-        .sheet(item: $detalle) { k in DetalleVista(m: m, medida: k, conectar: { detalle = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { abrirConexion() } }) }
-        .fullScreenCover(isPresented: $conexion) { ConexionVista(m: m) }
+        .onAppear { m.cargar(); vitales.leer() }
+        .onChange(of: fase) { _, f in if f == .active { m.cargar() } }
+        // Al frente, los signos se leen al llegar y cada minuto; detrás, nada.
+        .task(id: fase) {
+            guard fase == .active else { return }
+            while !Task.isCancelled { vitales.leer(); try? await Task.sleep(for: .seconds(60)) }
+        }
+        .sheet(item: $detalle) { k in
+            DetalleVista(m: m, medida: k, conectar: { detalle = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { abrirConexion() } },
+                         signo: vitales.signos(m).first { $0.dato.rawValue == k.rawValue })
+        }
+        .alert(revisar.map { SignosVitalesReglas.revisar($0).titulo } ?? "", isPresented: Binding(get: { revisar != nil }, set: { if !$0 { revisar = nil } }), presenting: revisar) { _ in
+            Button("Abrir Salud") { if let u = URL(string: "x-apple-health://") { UIApplication.shared.open(u) } }
+            Button("Cerrar", role: .cancel) {}
+        } message: { Text(SignosVitalesReglas.revisar($0).texto) }
+        .alert("No se pudo medir", isPresented: Binding(get: { vitales.aviso != nil }, set: { if !$0 { vitales.aviso = nil } })) {
+            Button("Entendido", role: .cancel) {}
+        } message: { Text(vitales.aviso ?? "") }
+        .fullScreenCover(isPresented: $conexion, onDismiss: { vitales.leer() }) { ConexionVista(m: m) }
         .fullScreenCover(isPresented: $masDatos) { SaludMasDatos(m: m) }
         .fullScreenCover(isPresented: $miCuerpo) { MiCuerpoVista() }
+        .modifier(CuerpoPropioEnHealth(abierta: $miFigura))
+        // Llegó una figura con otra pantalla encima: se baja para poder verla.
+        .onChange(of: propia.trayendo) { _, t in if t { masDatos = false; miCuerpo = false; conexion = false; detalle = nil; miFigura = false } }
     }
 
     private func abrirConexion() { m.reiniciarConexion(); Portal.shared.pasar(tono: .claro) { conexion = true } }
@@ -115,21 +142,35 @@ struct SaludVista: View {
         .frame(height: CGFloat(SaludPortadaReglas.firma) - 4)
     }
 
-    /// Un dato junto a la silueta: grande y legible, sobre vidrio para que se lea con la neblina o el cuerpo detrás. Al
-    /// tocarlo abre su detalle, el mismo de la página de antes.
-    private func dato(_ c: SaludPortadaReglas.Cifra) -> some View {
-        Vidrio {
-            Etiqueta(c.nombre, punto: c.dato == .ritmo)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(c.valor).font(Tipo.serif(40, .medium)).lineLimit(1).minimumScaleFactor(0.5)
-                if !c.unidad.isEmpty { Text(c.unidad).font(Tipo.sans(13)).opacity(0.7).lineLimit(1) }
-            }
-            Spacer(minLength: 0)
+    /// Un signo junto a la silueta: grande y legible, sobre vidrio para que se lea con la neblina o el cuerpo detrás. Con cifra,
+    /// abre su detalle; si falta, el toque lo resuelve.
+    private func dato(_ c: SignosVitalesReglas.Signo) -> some View {
+        Vidrio { SignoVitalDentro(s: c, latido: vitales.latido(m)) }
+            .frame(height: CGFloat(SaludPortadaReglas.altoDato))
+            .boton { resuelve(c) }
+            .disabled(c.accion == .nada)
+            .accessibilityLabel(c.voz)
+            .accessibilityHint(pista(c.accion))
+    }
+    private func resuelve(_ c: SignosVitalesReglas.Signo) {
+        switch c.accion {
+        case .nada: break
+        case .permiso: vitales.pedirPermiso { m.cargar() }
+        case .anillo: abrirConexion()
+        case .medir: vitales.medir(c.dato, m)
+        case .revisar: revisar = c.dato
+        case .detalle: detalle = Medida(rawValue: c.dato.rawValue)
         }
-        .frame(height: CGFloat(SaludPortadaReglas.altoDato))
-        .boton { detalle = Medida(rawValue: c.dato.rawValue) }
-        .accessibilityLabel(c.voz)
-        .accessibilityHint("Abre su detalle")
+    }
+    private func pista(_ a: SignosVitalesReglas.Accion) -> String {
+        switch a {
+        case .nada: return ""
+        case .permiso: return "Pide el permiso de Apple Salud"
+        case .anillo: return "Abre la conexión del anillo"
+        case .medir: return "Lo mide con tu anillo"
+        case .revisar: return "Dice cómo arreglarlo"
+        case .detalle: return "Abre su detalle"
+        }
     }
 }
 
@@ -463,7 +504,15 @@ struct DetalleVista: View {
     @ObservedObject var m: SaludModelo
     let medida: Medida
     let conectar: () -> Void
+    /// El signo de la portada que se tocó: su cifra y su hora son las mismas aquí, aunque la lectura no sea de hoy.
+    var signo: SignosVitalesReglas.Signo?
     @State private var anio = false
+
+    /// La cifra de la portada con su hora, si se llegó desde ella y tiene dato.
+    private var tocado: (valor: String, cuando: String)? {
+        if case .cifra(let v, _, let c)? = signo?.estado { return (v, c) }
+        return nil
+    }
 
     private var info: (t1: String, t2: String, unidad: String, serie: String?, hist: String?, foto: String, dec: Int) {
         switch medida {
@@ -507,9 +556,10 @@ struct DetalleVista: View {
             if let k = i.serie {
                 let st = m.estadisticas(k)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(Formato.n(m.ultimo(k), i.dec)).font(Tipo.serif(64, .medium)).contentTransition(.numericText())
+                    Text(m.vivo[k].map { Formato.n($0, i.dec) } ?? tocado?.valor ?? Formato.n(m.ultimo(k), i.dec)).font(Tipo.serif(64, .medium)).contentTransition(.numericText())
                     Text(i.unidad).font(Tipo.sans(15)).foregroundStyle(Tinta.suave)
                 }.padding(.top, 14)
+                if let tocado, m.vivo[k] == nil { Text((signo?.muneca == true ? "En la muñeca, al dormir · " : "") + tocado.cuando).font(Tipo.sans(13)).foregroundStyle(Tinta.suave) }
                 GraficaDia(puntos: m.serie(k), color: medida == .ritmo ? Tinta.peach : Tinta.tinta, dec: i.dec)
                 Tres([(Formato.n(st?.prom, i.dec), "Promedio"), (Formato.n(st?.min, i.dec), "Mínimo"), (Formato.n(st?.max, i.dec), "Máximo")])
                 if let z = zonas(k), !z.isEmpty { Zonas(filas: z) }
@@ -549,16 +599,20 @@ struct DetalleVista: View {
 
     private var sueno: some View {
         Group {
+            if m.sueno == nil, let tocado {
+                Etiqueta("Despertaste · \(tocado.cuando)").padding(.top, 10)
+                Text(tocado.valor).font(Tipo.serif(64, .medium)).padding(.top, 6)
+            }
             if let s = m.sueno {
-                Etiqueta("Anoche · \(s.inicio) – \(s.fin)").padding(.top, 10)
-                Text(Formato.hm(s.minutos)).font(Tipo.serif(64, .medium)).padding(.top, 6)
+                Etiqueta("Anoche · \(tocado?.cuando ?? "\(s.inicio) – \(s.fin)")").padding(.top, 10)
+                Text(tocado?.valor ?? Formato.hm(s.minutos)).font(Tipo.serif(64, .medium)).padding(.top, 6)
                 let tot = max(1, s.fases.reduce(0) { $0 + $1.min })
                 Zonas(filas: [("p", "Profundo"), ("l", "Ligero"), ("r", "REM"), ("d", "Despierto")].map { (c: String, n: String) -> (String, String, Double, Color) in
                     let v = m.suma(c), p = v / tot * 100
                     return (n, "\(Formato.hm(v)) · \(Int(p.rounded())) %", p, Hipnograma.color[c] ?? .gray)
                 })
                 Tres([("\(Int(((tot - m.suma("d")) / tot * 100).rounded())) %", "Eficiencia"), ("\(Int((m.suma("p") / tot * 100).rounded())) %", "Profundo"), ("\(Int((m.suma("r") / tot * 100).rounded())) %", "REM")])
-            } else {
+            } else if tocado == nil {
                 Text("Duerme con tu anillo o tu reloj y aquí verás tus fases y cómo descansaste.").font(Tipo.sans(15)).foregroundStyle(Tinta.suave).padding(.top, 12)
             }
             historial("sueno", unidad: "", dec: 0, horas: true)
@@ -568,7 +622,7 @@ struct DetalleVista: View {
     private var pasos: some View {
         Group {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Formato.miles(m.pasos)).font(Tipo.serif(64, .medium))
+                Text(tocado?.valor ?? Formato.miles(m.pasos)).font(Tipo.serif(64, .medium))
                 Text("pasos").font(Tipo.sans(15)).foregroundStyle(Tinta.suave)
             }.padding(.top, 14)
             BarrasHora(valores: m.pasosHora).frame(height: 150).padding(14).background(RoundedRectangle(cornerRadius: 20).fill(.white)).padding(.top, 14)
