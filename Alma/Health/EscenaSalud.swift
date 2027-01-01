@@ -33,7 +33,9 @@ import UIKit
     private var reloj: CADisplayLink?, antes = 0.0
 
     nonisolated static let llave = "salud_escena"
-    nonisolated static var encendida: Bool { UserDefaults.standard.bool(forKey: llave) }
+    nonisolated static var prendida: Bool { UserDefaults.standard.bool(forKey: llave) }
+    /// Solo con la cuenta de Juan (SaludCuenta): con otra no se avisa a la página ni se enciende.
+    nonisolated static var encendida: Bool { prendida && SaludCuenta.puede }
 
     /// La página pide ir a un lugar. false: no se puede ahora, y Health abre como siempre.
     @discardableResult

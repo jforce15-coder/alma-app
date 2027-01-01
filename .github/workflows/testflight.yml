@@ -3512,7 +3512,7 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           E=Alma/Health/EscenaSalud.swift; V=Alma/Health/SaludVista.swift
-          grep -qF 'nonisolated static var encendida: Bool { UserDefaults.standard.bool(forKey: llave) }' "$E" || { echo "::error file=$E::La escena nace apagada: se prende con alma://salud-escena mientras se prueba en un iPhone y un iPad."; exit 1; }
+          grep -qF 'nonisolated static var prendida: Bool { UserDefaults.standard.bool(forKey: llave) }' "$E" && grep -qF 'nonisolated static var encendida: Bool { prendida && SaludCuenta.puede }' "$E" || { echo "::error file=$E::La escena nace apagada: se prende con alma://salud-escena mientras se prueba en un iPhone y un iPad."; exit 1; }
           grep -qF 'isReduceMotionEnabled' "$E" || { echo "::error file=$E::Con «Reducir movimiento» no hay viaje."; exit 1; }
           if sed -E 's#(^|[[:space:]])//.*$##' "$E" | grep -nE 'EscaneoGuardado|CuerpoPropioModelo|evaluateJavaScript|fullScreenCover|\.repeatForever'; then echo "::error file=$E::La escena solo mueve: no lee la figura, no se la da a la página y no abre otra pantalla."; exit 1; fi
           if [ "$(grep -oE '\.(sube|llega)\(escena' "$V" | wc -l)" -lt 6 ]; then echo "::error file=$V::La figura, la firma, los signos y los botones cuelgan de la cámara (.sube y .llega)."; exit 1; fi
@@ -3525,6 +3525,26 @@ jobs:
             grep -qF -- "$q" <<< "$T" || { echo "::error file=Alma/Health/MiCuerpoVista.swift::Falta «$q» en MiCuerpoTarjetas: las medidas junto a la figura se tapan igual que en Mi cuerpo, se sueltan al salir y salen de BodySkillsReglas.tarjetas (sin el peso)."; exit 1; }
           done
           xcrun swiftc Alma/Health/EscenaSaludReglas.swift Pruebas/EscenaSalud/main.swift -o /tmp/escena-salud && /tmp/escena-salud
+
+      # Health es solo de Juan, también en la app: una sola regla (SaludCuentaReglas) y todas las entradas pasan por ella.
+      - name: Probar la cuenta de Health
+        if: env.SUBIR != 'true'
+        run: |
+          falta() { echo "::error file=$1::Health es solo de Juan, también en la app: falta «$2». Todas las entradas preguntan a SaludCuenta.puede."; exit 1; }
+          pide() { grep -qF -- "$2" "$1" || falta "$1" "$2"; }
+          trozo() { awk -v de="$2" -v a="$3" 'index($0,de){d=1;n=0} d&&n&&index($0,a){exit} d{print;n++}' "$1"; }
+          P=Alma/Puente.swift
+          for c in health camara_salud salud; do
+            T=$(trozo "$P" "case \"$c\":" '        case "' | head -3); grep -qF 'SaludCuenta.puede else' <<< "$T" || falta "$P" "SaludCuenta.puede en case \"$c\""
+          done
+          [ "$(trozo Alma/AlmaApp.swift 'CuerpoPropioReglas.esFigura(' '        else if' | grep -cF 'guard SaludCuenta.puede else')" = 1 ] || falta Alma/AlmaApp.swift 'guard SaludCuenta.puede else (una figura que llega)'
+          [ "$(trozo Alma/AlmaApp.swift '"salud-escena"' '        else if' | grep -cF 'guard SaludCuenta.puede else')" = 1 ] || falta Alma/AlmaApp.swift 'guard SaludCuenta.puede else (salud-escena)'
+          pide Alma/ContentView.swift 'publisher(for: .abrirSalud)) { _ in if SaludCuenta.puede, '
+          pide Alma/Health/EscenaSalud.swift 'guard EscenaSalud.encendida, let meta'
+          pide Alma/VozNativa.swift 'SaludCuenta.cambio(desde: salud)'; pide "$P" 'LoDeHoy.shared.salir(); SaludCuenta.cambio(desde: salud)'
+          pide Alma/Health/SaludVista.swift 'publisher(for: .cerrarSalud)) { _ in bajaTodo(); revisar = nil; cierra() }'
+          if grep -rnE '[^A-Za-z]SaludVista\(' Alma Clubs Moments --include='*.swift' | grep -vE '^Alma/(ContentView|Health/EscenaSalud)\.swift:' | grep .; then falta Alma/Health/SaludVista.swift 'SaludVista solo se abre desde ContentView y la escena'; fi
+          xcrun swiftc Alma/Health/SaludCuentaReglas.swift Pruebas/SaludCuenta/main.swift -o /tmp/salud-cuenta && /tmp/salud-cuenta
 
       # La figura propia en Health (Juan, 31-dic-2026: «deberíamos tener una versión muy parecida a mí ya en Health»): el archivo de una
       # persona es un dato que se revisa antes de verse, vive cifrado en su aparato y nunca entra al repo, al chat ni a la red.

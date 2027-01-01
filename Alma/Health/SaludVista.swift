@@ -17,6 +17,8 @@ struct SaludVista: View {
     var viaje: CGFloat = 0
     /// En la escena: la cámara está en Body o va para allá, y sus datos ya están puestos (EscenaSalud.meta y enCuerpo).
     var enBody = false, conCuerpo = false
+    /// La cuenta cambió: quien la puso la quita (en la escena lo hace EscenaSalud.corta).
+    var cierra: () -> Void = {}
     @StateObject private var m = SaludModelo()
     @StateObject private var vitales = SignosVitalesModelo()
     /// La figura propia de la persona, si la trajo (CuerpoPropioModelo).
@@ -121,8 +123,12 @@ struct SaludVista: View {
         .fullScreenCover(isPresented: $miCuerpo) { MiCuerpoVista() }
         .modifier(CuerpoPropioEnHealth(abierta: $miFigura))
         // Llegó una figura con otra pantalla encima: se baja para poder verla.
-        .onChange(of: propia.trayendo) { _, t in if t { masDatos = false; miCuerpo = false; conexion = false; detalle = nil; miFigura = false } }
+        .onChange(of: propia.trayendo) { _, t in if t { bajaTodo() } }
+        // Health es solo de Juan: si la cuenta cambia, se baja todo lo suyo (SaludCuenta).
+        .onReceive(NotificationCenter.default.publisher(for: .cerrarSalud)) { _ in bajaTodo(); revisar = nil; cierra() }
     }
+
+    private func bajaTodo() { masDatos = false; miCuerpo = false; conexion = false; detalle = nil; miFigura = false }
 
     /// Mi cuerpo entero, su pantalla de siempre: las capturas del gimnasio, el peso y el avance viven ahí.
     private func abrirCuerpo() { Portal.shared.pasar(tono: .claro) { miCuerpo = true } }
