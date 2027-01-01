@@ -191,7 +191,7 @@ do {
     revisa(datos.flatMap { try? JSONDecoder().decode([P.Elegida].self, from: $0) } == cola, "la cola se guarda y se lee igual en el aparato")
 }
 
-// La línea del trámite (Hub Decisión 124; Juan, 18-dic-2026, banco «Trámite en la isla»: la píldora A y, al tocarla, los
+// La línea del trámite (Hub Decisión 124; Juan, 29-dic-2026, banco «Trámite en la isla»: B · Línea de pasos; los
 // pasos con el mismo estilo de Progreso).
 do {
     let pi = { (e: String, r: Int) in P.PasoIsla(e: e, r: r) }
@@ -223,11 +223,27 @@ do {
     // Una Actividad de antes (sin pasos) se sigue leyendo
     let vieja = #"{"items":[{"id":"pj1","corto":"Uno","etapa":"Probando","quien":"Revisor","rol":3,"n":3,"tono":"curso","hecho":false,"desvio":false}],"turno":0,"linea":[0,0,1,3,2,2,2]}"#
     revisa((try? JSONDecoder().decode(P.Isla.self, from: Data(vieja.utf8)))?.items.first?.pasos == nil, "una Actividad vieja (sin pasos) se decodifica igual")
+    // B · Línea de pasos: en la pantalla bloqueada, los pasos con sus palabras
+    let pt = { (e: String, t: String) in P.PasoIsla(e: e, r: 2, t: t) }
+    let cinco = [pt("l", "Uno"), pt("l", "Dos"), pt("w", "Tres"), pt("4", "Cuatro"), pt("t", "Cinco")]
+    revisa(P.renglonesTramite(cinco, max: 4).map { $0.texto } == ["Dos", "Tres", "Cuatro", "Cinco"] && P.renglonesTramite(cinco, max: 4).map { $0.ahora } == [false, true, false, false], "caben 4: el de antes, el de ahora y los que siguen")
+    let toca = [pt("l", "Uno"), pt("l", "Dos"), pt("t", "Pagar"), pt("4", "Cuatro")]
+    revisa(P.renglonesTramite(toca, max: P.renglonesMax(conBoton: true)) == [P.RenglonTramite(punto: .teToca, texto: "Pagar", ahora: true), P.RenglonTramite(punto: .futuro(2), texto: "Cuatro", ahora: false)], "con su botón caben 2 y el tuyo va primero")
+    revisa(P.renglonesTramite([pt("l", "Uno"), pt("l", "Dos")], max: 4).map { $0.ahora } == [false, false], "todo listo: ninguno es el de ahora")
+    revisa(P.renglonesTramite([pi("l", 1), pi("w", 2)], max: 4).isEmpty && P.renglonesTramite([], max: 4).isEmpty, "sin palabras (un Hub de antes) no hay lista: se ven los puntos")
+    var fb = tl.fijados[0]; fb.pasos = cinco; fb.etapa = P.Etapa(k: "construyendo", t: "Paso 3 de 5", rol: "navegador", quien: "Navegador", n: 2, tono: "curso", frase: "", hecho: false, desvio: false)
+    let eb = P.actividad([fb], ahora: ahora, linea: [0, 0, 1, 3, 2, 2, 2], color: { _ in 0 })!
+    revisa(eb.linea == "Paso 3 de 5 · Navegador" && eb.progreso?.actual?.fijo == true && eb.progreso?.actual?.pasos?.map { $0.t ?? "" } == ["Uno", "Dos", "Tres", "Cuatro", "Cinco"], "la tarjeta: «Paso 3 de 5 · Navegador», «Fijo» y sus pasos con palabras")
+    fb.auto = true
+    revisa(P.actividad([fb], ahora: ahora, linea: [0], color: { _ in 0 })!.progreso?.actual?.fijo == false, "el que el Hub enseña solo no dice «Fijo»")
+    var otroF = fb; otroF.id = "tr:otro"
+    let dos = P.actividad([fb, otroF], ahora: ahora, linea: [0], color: { _ in 0 })!.progreso!
+    revisa(dos.items.enumerated().allSatisfy { i, it in (it.pasos ?? []).allSatisfy { ($0.t != nil) == (i == dos.turno) } }, "con varios, solo el que se ve lleva las palabras")
     // El peso: 3 fijados (lo que cabe en la isla) con 8 pasos cada uno, muy por debajo de los 4 KB de Apple
-    var f8 = tl.fijados[0]; f8.pasos = Array(repeating: pi("4", 2), count: 8); f8.corto = String(repeating: "x", count: 40)
+    var f8 = tl.fijados[0]; f8.pasos = Array(repeating: P.PasoIsla(e: "4", r: 2, t: String(repeating: "ñ", count: P.pasoTextoMax)), count: 8); f8.corto = String(repeating: "x", count: 40)
     let pesada = P.actividad(Array(repeating: f8, count: 5), ahora: ahora, linea: [0, 0, 1, 3, 2, 2, 2], color: { _ in 0 })!
     let bytes = (try? JSONEncoder().encode(pesada))?.count ?? 99999
-    revisa(bytes < 3500, "la Actividad con 5 fijados × 8 pasos pesa \(bytes) bytes (< 3500)")
+    revisa(bytes < 3500, "la Actividad con 5 fijados × 8 pasos con palabras pesa \(bytes) bytes (< 3500)")
 }
 
 // Al instante (Juan, 24-dic-2026; Hub Decisión 195): la última pantalla y «Ya lo hice» sin esperar

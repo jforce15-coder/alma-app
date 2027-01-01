@@ -1,5 +1,5 @@
 // Sonidos de Alma: cuándo suena cada uno y cuándo calla (lógica pura, solo Foundation).
-// Hub specs/2026-12-18-sonidos-de-alma (Juan, 18-dic-2026; familia C · Madera tibia, elegida en su banco).
+// Hub specs/2026-12-18-sonidos-de-alma (Juan, 30-dic-2026; familia B · Cristal, elegida en su banco).
 // Decisión 158 del Hub (Sonidos de Alma: una puerta, sistema en la app, callan en llamada).
 // Los WAV viven en Alma/Recursos/Sonidos y los genera tools/sonidos-de-alma.py del Hub (--app); no se editan a mano.
 // La puerta es VozNativa.sonar: inicio y fin suenan como siempre (dentro del audio de la llamada); los de barra suenan como

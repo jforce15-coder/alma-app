@@ -11,7 +11,7 @@ import Foundation
 /// rápidas (Abrir · Más tarde · Ya lo hice) y cómo se fija en la isla (el mismo progreso_fijar de los pedidos, con el id
 /// «tr:<pedido>»; la Actividad en vivo la pone ProgresoReglas.actividad y alerta al pasar a «Te toca a ti»).
 /// Lógica pura, sin iOS; se prueba sola (Pruebas/Tramite). Cómo se ve la pantalla minimizada y la Actividad del trámite
-/// lo elige Juan en el banco «Trámite en la isla».
+/// la eligió Juan en el banco «Trámite en la isla»: B · Línea de pasos (29-dic-2026).
 enum TramiteReglas {
 
     /// Los cuatro estados de un paso (los mismos del Hub, TRAMITE_ESTADOS_).

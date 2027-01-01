@@ -216,7 +216,7 @@ jobs:
           fi
           xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
           /tmp/solo-texto
-      # Sonidos de Alma (Decisión 158 del Hub, familia Madera tibia): cuándo suena y calla cada uno, y los 9 WAV (los de barra < 0,30 s).
+      # Sonidos de Alma (Decisión 158 del Hub, familia Cristal): cuándo suena y calla cada uno, y los 9 WAV (los de barra < 0,30 s).
       - name: Probar Sonidos de Alma
         if: env.SUBIR != 'true'
         run: xcrun swiftc Alma/SonidosReglas.swift Pruebas/Sonidos/main.swift -o /tmp/sonidos && /tmp/sonidos
@@ -821,7 +821,7 @@ jobs:
           /tmp/ordenar
 
       # Liberar espacio (Juan, 18-dic-2026): lo que sobra en grupos (Clase › carpeta › subcarpeta › año) con conteo, espacio y
-      # muestra; nunca recuerdos ni lo que la persona tomó. Incluye la prueba de que una foto protegida nunca entra a un grupo.
+      # muestra, en un mosaico de carpetas (Juan eligió C el 31-dic-2026); nunca recuerdos ni lo que la persona tomó. Incluye la prueba de que una foto protegida nunca entra a un grupo.
       - name: Probar Liberar espacio
         if: env.SUBIR != 'true'
         run: |
