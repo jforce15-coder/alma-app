@@ -200,7 +200,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case CompartirReglas.accion:   // Notas (Hub Decisión 148): el inicio pide lo que quedó de «Compartir»; solo la página principal
             guard m.frameInfo.isMainFrame else { return }
             NotasCompartidas.entregar(a: m.webView)
-        case "anillo":
+        case "anillo":   // las lecturas del anillo en la página de Health: la misma regla que Health, solo desde la página principal
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { return }
             anillo(d)
         case "joule":   // Ajustes → Cocina (alma/cocina.html): el Joule por Bluetooth; calienta agua, así que solo desde la página principal
             guard m.frameInfo.isMainFrame else { return }
@@ -335,7 +336,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirMiVoz, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
-        case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa
+        case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa, con la misma regla que Health
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { return }
             NotificationCenter.default.post(name: .abrirDiagnosticoAnillo, object: nil)
         case "estabilizador":   // el Hub de antes (Ajustes → Diagnóstico); ahora vive en Wearables → Estabilizador → Avanzado (Estabilizador.swift): pantalla nativa; el Hub solo la muestra al principal
             NotificationCenter.default.post(name: .abrirEstabilizador, object: nil)
@@ -483,7 +485,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
     /// Lo que llega del anillo va a la página como AlmaAnillo.evento({ tipo, … }).
     private func anillo(_ d: [String: Any]) {
         let a = Anillo.shared
-        a.alEvento = { [weak self] e in self?.responder("AlmaAnillo.evento", [e]) }
+        a.alEvento = { [weak self] e in if SaludCuenta.puede { self?.responder("AlmaAnillo.evento", [e]) } }
         switch d["que"] as? String ?? "" {
         case "buscar": a.buscar()
         case "elegir": if let id = d["id"] as? String { a.elegir(id) }

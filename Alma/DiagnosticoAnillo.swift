@@ -107,8 +107,9 @@ final class DiagnosticoAnillo: NSObject, ObservableObject, CBCentralManagerDeleg
         return DiagAnillo.recortar(DiagAnillo.registro(disp, servicios: servicios, eventos: eventos, marcas: marcas, fecha: Date(), app: app))
     }
 
-    /// «Mandar al Hub»: por el mismo canal que los avisos de la voz (la sesión que la app guardó en su llavero).
+    /// «Mandar al Hub», solo con la cuenta de Health (SaludCuenta): por el mismo canal que los avisos de la voz (la sesión que la app guardó en su llavero).
     func mandar() {
+        guard SaludCuenta.puede else { envio = "Esto lo manda solo el administrador principal, con su sesión abierta."; return }
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
             envio = "Abre el inicio de Alma con tu sesión y vuelve a intentar."; return
         }

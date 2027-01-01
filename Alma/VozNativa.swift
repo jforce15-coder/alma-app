@@ -1615,7 +1615,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let guia = GuiaCamino.shared.ficha
         if esAlma && !guia.isEmpty { dv["quien_llama"] = ((dv["quien_llama"] as? String) ?? "") + "\n\n" + guia }
         // El anillo (AnilloAlma.swift): «ANILLO DE JUAN …» solo si hay uno guardado; así Alma sabe que puede usar sus herramientas.
-        if esAlma, let fa = AnilloAlma.shared.ficha { dv["quien_llama"] = ((dv["quien_llama"] as? String) ?? "") + "\n\n" + fa }
+        if esAlma, SaludCuenta.puede, let fa = AnilloAlma.shared.ficha { dv["quien_llama"] = ((dv["quien_llama"] as? String) ?? "") + "\n\n" + fa }
         // Alma abre (Hub #509 T4): qué pedido es y qué falta, para seguir la conversación si Juan contesta.
         if esAlma, let pa = porAviso { dv["quien_llama"] = AlmaAbre.ficha((dv["quien_llama"] as? String) ?? "", pa.datos) }
         // Reapertura (LlamadaContinua.swift): tras un corte, o con Alma porque Claudio no conectó. Lo último que se dijo va en
@@ -2221,7 +2221,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             return
         }
         // El anillo QRing (AnilloAlma.swift): estado, medidas, medir ahora, ajustes y buscar. Siempre contesta (también sin anillo).
+        // Sus lecturas siguen la cuenta de Health (SaludCuenta).
         if AnilloAlma.herramientas.contains(nombre) {
+            guard SaludCuenta.puede else { mandar(["type": "client_tool_result", "tool_call_id": id, "result": AnilloAlma.sinCuenta, "is_error": false]); return }
             herramienta = true; paso("Alma usa " + nombre)
             let llamada = inicioLlamada
             AnilloAlma.shared.correr(nombre, p) { [weak self] res, error in

@@ -51,6 +51,7 @@ Inicio de Health: tarjetas (Activity, Sleep, Heart Rate, Sport Record, Body temp
 | `anillo_buscar` | `0x10` | el anillo parpadea |
 
 - Sin conexión, cada herramienta lo dice (`conectado: false`) y da lo último leído con su hora; nunca inventa.
+- Las lecturas siguen la misma cuenta que Health (`SaludCuenta`): quedan cifradas en el teléfono con la cuenta que las tomó, y solo esa cuenta las abre, las ve en Wearables, las pide por voz o las sube al Hub. El diagnóstico por Bluetooth también lo abre y lo manda solo ella.
 - La ficha de la llamada lleva «ANILLO DE JUAN (QRing): conectado · batería 64 % (hace 5 min)…» solo si hay un anillo guardado.
 - La app manda la Lectura del anillo al Hub como mucho cada 10 min (`anilloResumen` → `ANILLO_RES_<clave>`): solo números con su hora,
   sin nombre ni dirección del anillo. Por WhatsApp, chat o teléfono Alma la dice con la herramienta `anillo` del chat.

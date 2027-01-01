@@ -109,6 +109,38 @@ do {
     revisa(r["firmware"] as? String == "R08_3.10.48x" && r["nombre"] == nil && r["mac"] == nil, "al Hub: firmware limpio, sin nombre ni dirección del anillo")
 }
 
+// MARK: - La cuenta que tomó cada lectura (datos de mentira)
+
+do {
+    let uno = "uno@ejemplo.com", dos = "dos@ejemplo.com"
+    var c = D.Caja()
+    revisa(!c.anota(nil, pidio: nil) { $0.ritmo = .init(v: 70, t: 1) } && !c.anota("", pidio: "") { $0.ritmo = .init(v: 70, t: 1) } && c == D.Caja(), "sin la cuenta de Health no se guarda ninguna lectura")
+    revisa(!c.esDe(nil) && !c.esDe(uno), "y nada que subir")
+    revisa(c.anota(uno, pidio: uno) { $0.ritmo = .init(v: 70, t: 100); $0.pasos = .init(v: 1200, t: 100) } && c.esDe(uno), "con la cuenta puesta se guarda, y esa cuenta la sube")
+    revisa(!c.esDe(dos) && !c.esDe(nil), "con otra cuenta, o sin sesión, no sube")
+    revisa(c.para(uno) == c.memoria && c.para(uno).ritmo?.v == 70, "la cuenta que tomó las lecturas las ve")
+    revisa([dos, "", nil].allSatisfy { c.para($0) == D.Memoria() } && D.Caja().para(nil) == D.Memoria(), "con otra cuenta, o sin sesión, salen vacías")
+    revisa(!c.anota(dos, pidio: uno) { $0.oxigeno = .init(v: 97, t: 110) } && !c.anota(nil, pidio: uno) { $0.oxigeno = .init(v: 97, t: 110) } && c.memoria.oxigeno == nil, "una lectura que pidió una cuenta no entra con otra")
+    let disco = try! JSONEncoder().encode(c)
+    var d = D.Caja()
+    revisa(d.abre(disco, uno) && d == c, "lo guardado se abre con la misma cuenta")
+    for (q, n) in [(dos, "otra cuenta"), (nil, "sin sesión"), ("", "sin correo")] as [(String?, String)] { var x = D.Caja(); revisa(!x.abre(disco, q) && x == D.Caja(), "lo guardado no se abre: \(n)") }
+    for malo in ["", "{}", "[]", "{\"memoria\":{}}", "{\"de\":\"\(uno)\"}"] { var x = D.Caja(); revisa(!x.abre(Data(malo.utf8), uno) && x == D.Caja(), "lo que no se entiende o no dice de quién es no se abre: \(malo)") }
+    var vieja = D.Memoria(); vieja.ritmo = .init(v: 70, t: 1)
+    var x = D.Caja(); revisa(!x.abre(try! JSONEncoder().encode(vieja), uno), "la memoria de antes, sin cuenta, no se abre")
+    revisa(c.anota(dos, pidio: dos) { $0.bateria = .init(v: 50, t: 120) } && c.esDe(dos) && c.memoria.ritmo == nil && c.memoria.pasos == nil, "al anotar otra cuenta, lo de la anterior ya no está")
+    // Lo leído con el teléfono bloqueado se junta con lo guardado al desbloquear: gana lo más nuevo de cada dato.
+    var b = D.Caja()
+    b.anota(uno, pidio: uno) { $0.ritmo = .init(v: 82, t: 200); $0.pasos = .init(v: 900, t: 50); $0.sync = 200; $0.bateria = .init(v: 61, t: 200); $0.cargando = false }
+    revisa(b.abre(disco, uno) && b.memoria.ritmo == .init(v: 82, t: 200) && b.memoria.pasos == .init(v: 1200, t: 100) && b.memoria.bateria?.v == 61 && b.memoria.sync == 200, "se junta con lo guardado, sin perder lo nuevo")
+    var m1 = D.Memoria(), m2 = D.Memoria()
+    m1.ritmoMin = 55; m1.ritmoMax = 120; m1.ritmoDiaT = 10; m1.ritmoActivo = true; m1.ajustesT = 30; m1.firmware = "a"
+    m2.ritmoMin = 60; m2.ritmoDiaT = 20; m2.ritmoActivo = false; m2.ajustesT = 20
+    let j = D.Memoria.junta(m1, m2)
+    revisa(j.ritmoMin == 60 && j.ritmoMax == nil && j.ritmoActivo == true && j.firmware == "a", "los datos de un mismo momento van juntos")
+    revisa(D.Memoria.junta(m1, D.Memoria()) == m1 && D.Memoria.junta(D.Memoria(), m1) == m1, "con una vacía queda la otra")
+}
+
 // MARK: - Los lentes
 
 revisa(LentesDatos.sonLentes("iTOUCH AURA") && LentesDatos.sonLentes("Aura Glasses") && !LentesDatos.sonLentes("AirPods de Juan"), "los lentes se reconocen por su nombre")

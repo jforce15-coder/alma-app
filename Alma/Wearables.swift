@@ -146,9 +146,9 @@ final class WearablesModelo: ObservableObject {
 
     /// Todos, con lo que se sabe de cada uno (la pantalla y Ajustes, en el estado de la voz: VozNativa.resumen).
     var lista: [WearablesReglas.Wearable] {
-        let a = AnilloAlma.shared, l = Lentes.shared
+        let a = AnilloAlma.shared, m = a.memoria, l = Lentes.shared
         var r = [WearablesReglas.Wearable(id: "anillo", tipo: .anillo, nombre: Self.nombreAnillo, corto: "Anillo", conectado: a.conectado,
-                                          bateria: a.memoria.bateria?.v, cargando: a.memoria.cargando == true, estado: Self.estadoAnillo),
+                                          bateria: m.bateria?.v, cargando: m.cargando == true, estado: Self.estadoAnillo),
                  WearablesReglas.Wearable(id: "lentes", tipo: .lentes, nombre: l.nombre.isEmpty ? "Lentes AURA" : l.nombre, corto: "Lentes",
                                           conectado: l.conectados, bateria: l.bateria, estado: Self.estadoLentes)]
         for n in guardados {
@@ -536,9 +536,10 @@ struct AnilloDetalle: View {
     private let opciones = [5, 10, 15, 30, 60]
 
     var body: some View {
+        let m = a.memoria   // una vez por dibujo: pregunta por la cuenta (SaludCuenta)
         DetalleMarco(titulo: "Anillo") {
             CabezaDetalle(id: "anillo", titulo: WearablesModelo.nombreAnillo, estado: WearablesModelo.estadoAnillo, conectado: a.conectado,
-                          bateria: a.memoria.bateria?.v, cargando: a.memoria.cargando == true) { DibujoAnillo() }
+                          bateria: m.bateria?.v, cargando: m.cargando == true) { DibujoAnillo() }
             if !a.aviso.isEmpty {
                 Text(a.aviso).font(WTipo.sans(13.5, .medium)).frame(maxWidth: .infinity).padding(14)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Tinta.peach.opacity(0.16))).padding(.top, 16)
@@ -598,19 +599,19 @@ struct AnilloDetalle: View {
             .onChange(of: cada) { _, mm in if mm != a.memoria.ritmoMinutos { a.ajustar(activo: monitoreo, minutos: mm) } }
 
             WGrupo(titulo: "Hoy") {
-                dato("figure.walk", WColor.verde, "Pasos", a.memoria.pasos.map { Formato.miles(Double($0.v)) + (a.memoria.kcal.map { " · \($0.v) kcal" } ?? "") + (a.memoria.metros.map { String(format: " · %.1f km", Double($0.v) / 1000) } ?? "") }, a.memoria.pasos?.t)
+                dato("figure.walk", WColor.verde, "Pasos", m.pasos.map { Formato.miles(Double($0.v)) + (m.kcal.map { " · \($0.v) kcal" } ?? "") + (m.metros.map { String(format: " · %.1f km", Double($0.v) / 1000) } ?? "") }, m.pasos?.t)
                 WLinea()
-                dato("heart.text.square", WColor.rojo, "Ritmo del día", a.memoria.ritmoMin.map { "mín \($0) · máx \(a.memoria.ritmoMax ?? 0) · prom. \(a.memoria.ritmoProm ?? 0)" }, a.memoria.ritmoDiaT)
+                dato("heart.text.square", WColor.rojo, "Ritmo del día", m.ritmoMin.map { "mín \($0) · máx \(m.ritmoMax ?? 0) · prom. \(m.ritmoProm ?? 0)" }, m.ritmoDiaT)
                 WLinea()
-                dato("heart", WColor.rojo, "Último ritmo", a.memoria.ritmo.map { "\($0.v) lpm" }, a.memoria.ritmo?.t)
+                dato("heart", WColor.rojo, "Último ritmo", m.ritmo.map { "\($0.v) lpm" }, m.ritmo?.t)
                 WLinea()
-                dato("lungs", Color(hex: 0x5F7BA8), "Oxígeno", a.memoria.oxigeno.map { "\($0.v) %" }, a.memoria.oxigeno?.t)
+                dato("lungs", Color(hex: 0x5F7BA8), "Oxígeno", m.oxigeno.map { "\($0.v) %" }, m.oxigeno?.t)
             }
 
             WGrupo(titulo: "Información") {
-                dato("cpu", Color(hex: 0x8E8A86), "Firmware", firmwareAnillo(a.memoria), nil)
+                dato("cpu", Color(hex: 0x8E8A86), "Firmware", firmwareAnillo(m), nil)
                 WLinea()
-                dato("arrow.triangle.2.circlepath", Color(hex: 0x8E8A86), "Sincronizado", a.memoria.sync.map { _ in "" }, a.memoria.sync)
+                dato("arrow.triangle.2.circlepath", Color(hex: 0x8E8A86), "Sincronizado", m.sync.map { _ in "" }, m.sync)
                 WLinea()
                 WAccion(ico: "arrow.clockwise", color: Tinta.peach, t: "Sincronizar ahora") { a.sincronizar() }
                     .disabled(!a.conectado).opacity(a.conectado ? 1 : 0.55)
