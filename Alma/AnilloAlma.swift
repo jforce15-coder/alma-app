@@ -1,11 +1,34 @@
 import Foundation
 import UIKit
 
+/// Dónde vive lo que se leyó del anillo: solo en este teléfono. Privado a este archivo.
+private enum AnilloGuardado {
+    static var carpeta: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Anillo", isDirectory: true) }
+    static var archivo: URL { carpeta.appendingPathComponent("memoria.json") }
+    static var hay: Bool { FileManager.default.fileExists(atPath: archivo.path) }
+    /// nil con el teléfono bloqueado: no se puede abrir.
+    static func lee() -> Data? { try? Data(contentsOf: archivo) }
+    /// Cifrado con el bloqueo del iPhone y fuera de la copia de iCloud, como el resto de Health. false con el teléfono bloqueado.
+    static func escribe(_ d: Data) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+            var c = carpeta, v = URLResourceValues()
+            v.isExcludedFromBackup = true
+            try c.setResourceValues(v)
+            try d.write(to: archivo, options: [.atomic, .completeFileProtection])
+            return true
+        } catch { return false }
+    }
+    static func borra() { try? FileManager.default.removeItem(at: carpeta) }
+}
+
 /// Alma maneja el anillo QRing (Juan, 16-nov-2026, rebanada 2 del anillo): las herramientas de cliente de la voz
 /// (anillo_estado, anillo_medidas, anillo_medir_ahora, anillo_ajustes, anillo_buscar; las define el Hub en anillo.js),
 /// la pantalla Wearables y la Lectura del anillo que va al Hub (action anilloResumen, como mucho cada 10 min).
 /// · Escucha todo lo que manda el anillo (Anillo.swift → .almaAnillo) y guarda lo último con su hora (AnilloDatos.Memoria).
 /// · Si el anillo no está conectado lo dice claro: lo que da es lo último leído, con su hora. Nunca inventa.
+/// · Lo que lee es dato de salud: sigue la misma cuenta que Health (SaludCuenta). Cada lectura queda con la cuenta que la tomó, cifrada en
+///   el teléfono (AnilloGuardado); al cambiar o cerrar la cuenta se borra, y al Hub solo sube con esa misma cuenta (AnilloDatos.Caja).
 /// · Lo que se sabe leer está en AnilloDatos.swift (lógica pura, Pruebas/AnilloDatos).
 final class AnilloAlma: ObservableObject {
     static let shared = AnilloAlma()
@@ -13,24 +36,36 @@ final class AnilloAlma: ObservableObject {
     typealias Contestar = (String, Bool) -> Void
     typealias L = AnilloDatos.Lectura
 
-    @Published private(set) var memoria = AnilloDatos.Memoria()
+    @Published private var caja = AnilloDatos.Caja()
+    var memoria: AnilloDatos.Memoria { caja.memoria }
     @Published private(set) var conectado = false
     @Published private(set) var midiendo: AnilloDatos.Medida?
     /// Lo último que pasó (para la pantalla Wearables): «Midiendo…», «72 lpm», «El anillo parpadea».
     @Published var aviso = ""
 
-    private let claveMemoria = "anillo_memoria", claveSubida = "anillo_subida"
+    private let claveSubida = "anillo_subida"
+    /// Lo guardado ya se abrió (o no había); hasta entonces no se escribe encima. `falta`: hay algo leído sin guardar.
+    private var abierto = false, falta = false
+    /// Cambia con la cuenta: lo que se pidió antes ya no sigue.
+    private var turno = 0
     private var pasos = AnilloDatos.PasosDia(), hist = AnilloDatos.RitmoHist()
-    private var diaPedido = 0
+    private var diaPedido = 0, diaDe: String?   // el día que se está leyendo y la cuenta que lo pidió
     private struct Espera { let id: Int; let quiere: (L) -> Bool; let listo: (L?) -> Void }
     private var esperas: [Espera] = []
     private var siguiente = 0
-    private var medicion: (tipo: AnilloDatos.Medida, valores: [Int], inicio: Date, fin: (Int?, String?) -> Void)?
+    private var medicion: (tipo: AnilloDatos.Medida, de: String?, valores: [Int], inicio: Date, fin: (Int?, String?) -> Void)?
     private var relojMedicion: Timer?
     private var sincronizando = false
 
     private init() {
-        if let d = UserDefaults.standard.data(forKey: claveMemoria), let m = try? JSONDecoder().decode(AnilloDatos.Memoria.self, from: d) { memoria = m }
+        UserDefaults.standard.removeObject(forKey: "anillo_memoria")   // donde vivía antes, sin su cuenta
+        abre()
+        // Con el teléfono bloqueado el archivo no se abre ni se escribe: lo leído espera en memoria hasta el desbloqueo.
+        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.abre()
+            if self.falta { self.guardar() }
+        }
         NotificationCenter.default.addObserver(forName: .almaAnillo, object: nil, queue: .main) { [weak self] n in self?.evento(n.userInfo as? [String: Any] ?? [:]) }
         conectado = Anillo.hayGuardado && Anillo.shared.listo
     }
@@ -49,7 +84,7 @@ final class AnilloAlma: ObservableObject {
         case "desconectado", "sin_conexion", "estado", "error":
             conectado = Anillo.shared.listo
         case "firmware":
-            if let f = e["firmware"] as? String { memoria.firmware = f; guardar() }
+            if let f = e["firmware"] as? String { anota { $0.firmware = f } }
         default: break
         }
         guard let hex = e["hex"] as? String else { return }
@@ -60,36 +95,66 @@ final class AnilloAlma: ObservableObject {
         for w in esperas where w.quiere(l) { esperas.removeAll { $0.id == w.id }; w.listo(l) }
     }
 
+    /// Lo único que cambia la memoria: con la cuenta de ahora, y sin ella nada. `pidio`: la cuenta que pidió la lectura, si tardó en llegar.
+    private func anota(pidio: String? = nil, _ cambio: (inout AnilloDatos.Memoria) -> Void) {
+        let yo = SaludCuenta.quien
+        if caja.anota(yo, pidio: pidio ?? yo, cambio) { guardar() }
+    }
+
     /// Guarda en la memoria lo que trae cada paquete.
     private func anotar(_ l: L) {
         let t = ahora
         switch l {
-        case .bateria(let n, let c): memoria.bateria = .init(v: n, t: t); memoria.cargando = c
-        case .ritmoAjustes(let a, let m): memoria.ritmoActivo = a; memoria.ritmoMinutos = m; memoria.ajustesT = t
+        case .bateria(let n, let c): anota { $0.bateria = .init(v: n, t: t); $0.cargando = c }
+        case .ritmoAjustes(let a, let m): anota { $0.ritmoActivo = a; $0.ritmoMinutos = m; $0.ajustesT = t }
         case .pasosInicio, .pasosSinDatos, .pasosParte:
-            guard pasos.sumar(l) else { return }
-            if diaPedido == 0 {
-                memoria.pasos = .init(v: pasos.pasos, t: t); memoria.kcal = .init(v: pasos.kcalMostrar, t: t); memoria.metros = .init(v: pasos.metros, t: t)
-                memoria.sync = t
-            }
+            guard pasos.sumar(l), diaPedido == 0 else { return }
+            let p = pasos
+            anota(pidio: diaDe) { $0.pasos = .init(v: p.pasos, t: t); $0.kcal = .init(v: p.kcalMostrar, t: t); $0.metros = .init(v: p.metros, t: t); $0.sync = t }
         case .ritmoHistInicio, .ritmoHistSinDatos, .ritmoHistParte:
-            guard hist.sumar(l) else { return }
-            if diaPedido == 0, let r = hist.resumen {
-                memoria.ritmoMin = r.min; memoria.ritmoMax = r.max; memoria.ritmoProm = r.prom
-                memoria.ritmoUltimoMin = r.ultimoMin; memoria.ritmoLecturas = r.lecturas; memoria.ritmoDiaT = t
-                // La última lectura automática del día también es «el último ritmo», con su hora real.
-                let tu = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 + Double(r.ultimoMin * 60)
-                if tu <= t + 60, tu > (memoria.ritmo?.t ?? 0) { memoria.ritmo = .init(v: r.ultimo, t: tu) }
-                memoria.sync = t
+            guard hist.sumar(l), diaPedido == 0, let r = hist.resumen else { return }
+            // La última lectura automática del día también es «el último ritmo», con su hora real.
+            let tu = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 + Double(r.ultimoMin * 60)
+            anota(pidio: diaDe) {
+                $0.ritmoMin = r.min; $0.ritmoMax = r.max; $0.ritmoProm = r.prom
+                $0.ritmoUltimoMin = r.ultimoMin; $0.ritmoLecturas = r.lecturas; $0.ritmoDiaT = t
+                if tu <= t + 60, tu > ($0.ritmo?.t ?? 0) { $0.ritmo = .init(v: r.ultimo, t: tu) }
+                $0.sync = t
             }
         default: return
         }
-        guardar()
+    }
+
+    /// Abre lo guardado la primera vez que se puede. Lo de otra cuenta, o lo que no se entiende, se borra.
+    private func abre() {
+        guard !abierto else { return }
+        guard AnilloGuardado.hay else { abierto = true; return }
+        guard let d = AnilloGuardado.lee() else { return }   // bloqueado: se intenta al desbloquear
+        abierto = true
+        if !caja.abre(d, SaludCuenta.quien) { AnilloGuardado.borra() }
     }
 
     private func guardar() {
-        if let d = try? JSONEncoder().encode(memoria) { UserDefaults.standard.set(d, forKey: claveMemoria) }
+        abre()
+        falta = true
+        if abierto, let d = try? JSONEncoder().encode(caja), AnilloGuardado.escribe(d) { falta = false }
         subirSiToca()
+    }
+
+    /// La cuenta cambió o se cerró (SaludCuenta.cambio): lo leído se borra de la memoria y del teléfono, y lo que se estaba pidiendo para.
+    /// Con la cuenta de Health puesta se vuelve a leer el anillo.
+    func cambioLaCuenta() {
+        turno += 1
+        terminarMedicion(nil, "Cambió la cuenta.")
+        pasos = .init(); hist = .init(); diaPedido = -1; diaDe = nil
+        caja = .init(); aviso = ""; abierto = true; falta = false
+        AnilloGuardado.borra()
+        UserDefaults.standard.removeObject(forKey: claveSubida)
+        if Anillo.hayGuardado { _ = Anillo.shared.tomarRegistro() }
+        let quedan = esperas; esperas = []
+        for w in quedan { w.listo(nil) }
+        sincronizando = false
+        sincronizar()
     }
 
     // MARK: - Pedir y esperar
@@ -109,22 +174,30 @@ final class AnilloAlma: ObservableObject {
     /// Los pasos y el historial del ritmo de un día, uno tras otro.
     private func leerDia(_ dia: Int, _ listo: @escaping (_ pasosOk: Bool, _ ritmoOk: Bool) -> Void) {
         diaPedido = dia; pasos = .init(); hist = .init()
+        let mio = turno
+        diaDe = SaludCuenta.quien
         pedir("pasos", ["dia": dia], segundos: 8, hasta: { [weak self] _ in self?.pasos.listo == true }) { [weak self] p in
             guard let self else { return }
+            guard mio == self.turno else { return listo(false, false) }   // cambió la cuenta
             self.pedir("ritmoHistorial", ["dia": dia], segundos: 8, hasta: { [weak self] _ in self?.hist.listo == true }) { h in listo(p != nil, h != nil) }
         }
     }
 
     /// Lee hoy (pasos y ritmo) y la batería. La usan la conexión y la pantalla Wearables.
     func sincronizar() {
-        guard Anillo.shared.listo, !sincronizando, medicion == nil else { return }
+        guard SaludCuenta.puede, Anillo.shared.listo, !sincronizando, medicion == nil else { return }
         sincronizando = true
+        let mio = turno
         leerDia(0) { [weak self] _, _ in
+            guard mio == self?.turno else { return }
             self?.pedir("bateria", segundos: 4, hasta: { if case .bateria = $0 { return true }; return false }) { _ in self?.sincronizando = false }
         }
     }
 
     // MARK: - Las herramientas de la voz
+
+    /// Lo que se contesta sin la cuenta de Health (VozNativa pregunta antes de llamar a `correr`).
+    static let sinCuenta = "{\"ok\":false,\"nota\":\"Las lecturas del anillo son solo de la cuenta del administrador principal, con su sesión abierta. Dilo así y no inventes datos.\"}"
 
     func correr(_ nombre: String, _ p: [String: Any], _ contestar: @escaping Contestar) {
         switch nombre {
@@ -262,7 +335,7 @@ final class AnilloAlma: ObservableObject {
         terminarMedicion(nil, "Se empezó otra medición.")
         guard Anillo.shared.listo else { return fin(nil, "El anillo no está conectado.") }
         midiendo = tipo; aviso = tipo == .ritmo ? "Midiendo tu ritmo… quédate quieto." : "Midiendo tu oxígeno… quédate quieto."
-        medicion = (tipo, [], Date(), fin)
+        medicion = (tipo, SaludCuenta.quien, [], Date(), fin)
         Anillo.shared.comando(tipo == .ritmo ? "ritmoAhora" : "oxigenoAhora", [:])
         relojMedicion = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.revisarMedicion() }
     }
@@ -280,9 +353,9 @@ final class AnilloAlma: ObservableObject {
         medicion = nil; midiendo = nil
         Anillo.shared.comando("pararMedicion", ["tipo": m.tipo == .ritmo ? 1 : 3])
         if let v = valor {
-            if m.tipo == .ritmo { memoria.ritmo = .init(v: v, t: ahora) } else { memoria.oxigeno = .init(v: v, t: ahora) }
+            let t = ahora
+            if let de = m.de { anota(pidio: de) { if m.tipo == .ritmo { $0.ritmo = .init(v: v, t: t) } else { $0.oxigeno = .init(v: v, t: t) } } }
             aviso = m.tipo == .ritmo ? "\(v) lpm, ahora." : "\(v) % de oxígeno, ahora."
-            guardar()
         } else if let e = error { aviso = e }
         m.fin(valor, error)
     }
@@ -295,11 +368,12 @@ final class AnilloAlma: ObservableObject {
         return AnilloDatos.ficha(conectado: Anillo.shared.listo, m: memoria, ahora: ahora)
     }
 
-    /// La Lectura del anillo al Hub (anillo.js · anilloResumenGuardar_), como mucho cada 10 min y solo con algo nuevo.
+    /// La Lectura del anillo al Hub (anillo.js · anilloResumenGuardar_), como mucho cada 10 min, solo con algo nuevo y con la sesión de la cuenta que lo tomó.
     private func subirSiToca() {
         let ultima = UserDefaults.standard.object(forKey: claveSubida) as? Double
         guard AnilloDatos.tocaSubir(ultimaSubida: ultima, ultimoDato: AnilloDatos.ultimoDato(memoria), ahora: ahora),
-              let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
+              let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"),
+              caja.esDe(SaludCuentaReglas.quien(sesion: sesion, cerrada: LoDeHoy.yo() == nil)), let u = URL(string: url) else { return }
         UserDefaults.standard.set(ahora, forKey: claveSubida)
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 30
         r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "anilloResumen", "token": token, "session": sesion,

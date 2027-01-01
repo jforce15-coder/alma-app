@@ -107,6 +107,48 @@ enum AnilloDatos {
         var ritmoActivo: Bool?, ritmoMinutos: Int?, ajustesT: Double?
         var firmware: String?
         var sync: Double?
+
+        /// Dos memorias de la misma cuenta en una: de cada dato, el más nuevo.
+        static func junta(_ a: Memoria, _ b: Memoria) -> Memoria {
+            func masNuevo(_ x: Double?, _ y: Double?) -> Bool { (y ?? -1) > (x ?? -1) }
+            var r = a
+            if masNuevo(a.bateria?.t, b.bateria?.t) { r.bateria = b.bateria; r.cargando = b.cargando }
+            if masNuevo(a.pasos?.t, b.pasos?.t) { r.pasos = b.pasos; r.kcal = b.kcal; r.metros = b.metros }
+            if masNuevo(a.ritmo?.t, b.ritmo?.t) { r.ritmo = b.ritmo }
+            if masNuevo(a.oxigeno?.t, b.oxigeno?.t) { r.oxigeno = b.oxigeno }
+            if masNuevo(a.ritmoDiaT, b.ritmoDiaT) {
+                r.ritmoMin = b.ritmoMin; r.ritmoMax = b.ritmoMax; r.ritmoProm = b.ritmoProm
+                r.ritmoUltimoMin = b.ritmoUltimoMin; r.ritmoLecturas = b.ritmoLecturas; r.ritmoDiaT = b.ritmoDiaT
+            }
+            if masNuevo(a.ajustesT, b.ajustesT) { r.ritmoActivo = b.ritmoActivo; r.ritmoMinutos = b.ritmoMinutos; r.ajustesT = b.ajustesT }
+            if masNuevo(a.sync, b.sync) { r.sync = b.sync }
+            r.firmware = b.firmware ?? a.firmware
+            return r
+        }
+    }
+
+    /// La memoria del anillo con la cuenta que la tomó (Health es solo del administrador principal: SaludCuenta.quien). Una lectura
+    /// entra con la cuenta de ese momento, y solo esa cuenta la abre o la sube al Hub. Sin cuenta, no se guarda nada.
+    struct Caja: Codable, Equatable {
+        private(set) var de: String?
+        private(set) var memoria = Memoria()
+
+        /// Anota con la cuenta de ahora si es la misma que pidió la lectura; lo de otra cuenta se suelta antes. false: no se anotó.
+        @discardableResult mutating func anota(_ quien: String?, pidio: String?, _ cambio: (inout Memoria) -> Void) -> Bool {
+            guard let quien, !quien.isEmpty, pidio == quien else { return false }
+            if de != quien { self = Caja(); de = quien }
+            cambio(&memoria)
+            return true
+        }
+        /// Lo guardado en el teléfono entra solo si es de la cuenta de ahora, junto con lo que ya se leyó. false: no es suyo o no se entiende.
+        mutating func abre(_ d: Data, _ quien: String?) -> Bool {
+            guard let quien, !quien.isEmpty, let g = try? JSONDecoder().decode(Caja.self, from: d), g.de == quien else { return false }
+            memoria = de == quien ? Memoria.junta(g.memoria, memoria) : g.memoria
+            de = quien
+            return true
+        }
+        /// ¿La cuenta con la que se va a mandar es la que tomó estas lecturas?
+        func esDe(_ quien: String?) -> Bool { de != nil && de == quien }
     }
 
     /// «hace un momento», «hace 5 min», «hace 2 h», «ayer a las 18:40», «el 14-nov a las 9:05».

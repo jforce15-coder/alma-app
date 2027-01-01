@@ -1,7 +1,7 @@
 import Foundation
 
 /// Health es solo de Juan, también en la app. Una sola regla para todas las entradas (el menú del inicio, Ajustes › Health, un
-/// archivo «.almafigura» y lo que pide la página de Health): la cuenta sale de la sesión firmada que la app ya guarda. Sin una
+/// archivo «.almafigura», las lecturas del anillo y lo que pide la página de Health): la cuenta sale de la sesión firmada que la app ya guarda. Sin una
 /// sesión, con una cerrada o vencida, o con otro rol, Health no abre ni contesta. Solo Foundation (Pruebas/SaludCuenta).
 enum SaludCuentaReglas {
     static let rol = "admin_principal"

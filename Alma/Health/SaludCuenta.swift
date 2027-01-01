@@ -13,6 +13,7 @@ enum SaludCuenta {
         Task { @MainActor in
             // También con `antes` en nil: la sesión pudo vencer con Health abierto.
             CuerpoPropioModelo.shared.cierra()
+            AnilloAlma.shared.cambioLaCuenta()
             NotificationCenter.default.post(name: .cerrarSalud, object: nil)
             EscenaSalud.shared.corta()
             if avisa { VozNativa.shared.avisaEstado() }
