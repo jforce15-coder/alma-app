@@ -68,6 +68,7 @@ enum EscaneoReglas {
     /// La cámara de Apple puede seguir escribiendo fotos un momento después de cancelar: la limpieza de lo que quedó a medias
     /// se repite sola estos segundos después de soltar un escaneo.
     static let repasos: [Double] = [3, 10]
+    static let otraVentana = "Hay un escaneo abierto en otra ventana. Termínalo o ciérralo ahí, y vuelve a intentarlo. No se cambió nada."
     static let noSeBorro = "No se pudo borrar todo. Reinicia el teléfono y vuelve a borrarlo."
 
     /// Qué carpetas se borran. Lo normal: lo guardado y lo que quedó a medias. Solo en curso: lo que quedó a medias (al salir

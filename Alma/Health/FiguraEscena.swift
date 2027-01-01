@@ -8,6 +8,20 @@ enum FiguraEscena {
         SCNNode(geometry: SCNGeometry(sources: [fuente(m.puntos, .vertex), fuente(m.normales(), .normal)],
                                       elements: [SCNGeometryElement(indices: m.indices, primitiveType: .triangles)]))
     }
+    /// La misma malla con un color por punto (la cara escaneada). SceneKit mezcla en luz lineal: los colores se pasan de sRGB.
+    static func nodo(_ m: FiguraMalla, colores: [SIMD4<UInt8>]) -> SCNNode {
+        let lineal = (0..<256).map { i -> Float in
+            let c = Double(i) / 255
+            return Float(c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4))
+        }
+        let c = colores.map { SIMD3<Float>(lineal[Int($0.x)], lineal[Int($0.y)], lineal[Int($0.z)]) }
+        let g = SCNGeometry(sources: [fuente(m.puntos, .vertex), fuente(m.normales(), .normal), fuente(c, .color)], elements: [SCNGeometryElement(indices: m.indices, primitiveType: .triangles)])
+        let piel = SCNMaterial()
+        piel.lightingModel = .lambert
+        piel.isDoubleSided = true
+        g.materials = [piel]
+        return SCNNode(geometry: g)
+    }
     private static func fuente(_ v: [SIMD3<Float>], _ que: SCNGeometrySource.Semantic) -> SCNGeometrySource {
         SCNGeometrySource(data: v.withUnsafeBytes { Data($0) }, semantic: que, vectorCount: v.count, usesFloatComponents: true, componentsPerVector: 3,
                           bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<SIMD3<Float>>.stride)

@@ -217,7 +217,7 @@ targets:
           - _alma-vivo._tcp
           - _alma-vivo._udp
           - _googlecast._tcp
-        NSFaceIDUsageDescription: Para entrar a Alma con Face ID, sin escribir tu contraseña, y para guardar tu tarjeta en este aparato y llenarla en una página después de que tocas «Llenar».
+        NSFaceIDUsageDescription: Para entrar a Alma con Face ID, sin escribir tu contraseña, y para guardar tu tarjeta en este aparato y llenarla en una página después de que tocas «Llenar», y para confirmar que eres tú antes de tomar o borrar un 3D guardado de antes.
         NSHealthShareUsageDescription: Alma lee tus pasos, ritmo cardíaco, sueño y ejercicios de Apple Salud para mostrártelos en Health y, en Mi cuerpo, tu peso, grasa corporal, masa magra, altura, cintura y VO2 máx, que no salen de tu teléfono.
         NSHealthUpdateUsageDescription: Alma no escribe en Apple Salud; solo lee lo que tu reloj, tu anillo o tus apps ya guardaron.
         NSBluetoothAlwaysUsageDescription: Alma se conecta a tu anillo para leer tu ritmo cardíaco, pasos y sueño, para que lo uses para llamarla y, en el diagnóstico, para ver qué manda cuando lo tocas; a tu estabilizador (DJI Osmo Mobile) para probar si puede girarlo; a tu sous vide Joule para ponerle la temperatura y el tiempo, iniciarlo, pararlo y ver la temperatura del agua; y a tu piano, si lo eliges en Aprender, para saber qué tecla tocas.

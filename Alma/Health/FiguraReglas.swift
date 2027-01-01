@@ -24,7 +24,7 @@ enum FiguraTipo: String, CaseIterable { case usdz, obj }
 
 /// Por qué una figura no se puede usar, dicho para la persona.
 enum FiguraFallo: String, Error, CaseIterable {
-    case noEsTresD, muyPesado, roto, incompleto, acostada, sinEspacio, noSeGuardo
+    case noEsTresD, muyPesado, roto, incompleto, acostada, sinEspacio, noSeGuardo, noSeLeyo, sinCuenta
     var texto: String {
         switch self {
         case .noEsTresD: return "Ese archivo no es un 3D que Alma pueda abrir. Tiene que ser USDZ u OBJ. Si te dieron un .zip, tócalo en Archivos para abrirlo y elige el OBJ."
@@ -34,6 +34,8 @@ enum FiguraFallo: String, Error, CaseIterable {
         case .acostada: return "La figura está acostada. Ponla de pie en la app donde la hiciste y vuelve a traerla."
         case .sinEspacio: return "Falta espacio en este aparato. Libera un poco y vuelve a intentarlo."
         case .noSeGuardo: return "No se pudo guardar. Tu figura de ahora se queda como está. Prueba otra vez."
+        case .noSeLeyo: return "No se pudo leer todo lo que ya tenías guardado, así que no se cambió nada. Reinicia el teléfono y prueba otra vez. Si sigue igual, bórralo y empieza de nuevo."
+        case .sinCuenta: return "Entra a tu cuenta de Alma para usar tu 3D. Lo que ya guardaste sigue en su lugar."
         }
     }
 }
