@@ -71,6 +71,40 @@ enum MomentsGuardadoReglas {
         archivos.filter { a in ["moment-", "toma-", "base-"].contains { a.hasPrefix($0 + id.uuidString + ".") } }
     }
 
+    /// ¿La toma de un intento anterior sigue en el rollo? Al guardar otra vez se quita primero: vale el tramo de ahora.
+    static func deOtroIntento(_ id: UUID, en rollo: C.Rollo?) -> Bool { rollo?.tomas.contains { $0.id == id } == true }
+
+    /// Qué hacer con un rollo que no está en la lista, al ponerle un Moment: no tiene nada escrito (`nuevo`), lo escrito ahora sí
+    /// se lee (`seguir` con él) o no se lee (`apartar` su carpeta entera: nunca se escribe encima).
+    enum AlRevivir: Equatable { case nuevo, seguir(C.Rollo), apartar }
+
+    static func alRevivir(_ id: UUID, hayEscrito: Bool, datos: Data?) -> AlRevivir {
+        guard hayEscrito else { return .nuevo }
+        guard let datos, let r = try? JSONDecoder().decode(C.Rollo.self, from: datos), r.id == id else { return .apartar }
+        return .seguir(r)
+    }
+
+    /// Lo que hay en la carpeta de lo apartado (`archivos`): cada grabación con su ficha y, si la ficha falta o no se lee, con
+    /// valores por defecto en el rollo `rescate` (`fps` 0: los dice el archivo, MomentsReglas.fpsParejo). `sobran`: fichas que
+    /// se leen pero ya no tienen su grabación.
+    static func apartados(_ archivos: [String], rescate: UUID, hoy: Date, ficha: (String) -> PorGuardar?,
+                          fecha: (String) -> Date?) -> (siguen: [PorGuardar], rescatados: Set<UUID>, sobran: [String]) {
+        var siguen: [PorGuardar] = [], rescatados = Set<UUID>()
+        for n in archivos.sorted() where n.hasSuffix(".mov") {
+            let nombre = String(n.dropLast(4))
+            guard let id = UUID(uuidString: nombre), id.uuidString == nombre else { continue }
+            if let f = ficha(nombre + ".json"), f.id == id { siguen.append(f); continue }
+            siguen.append(PorGuardar(id: id, rollo: rescate, fecha: fecha(n) ?? hoy, fps: 0))
+            rescatados.insert(id)
+        }
+        let hay = Set(archivos)
+        let sobran = archivos.sorted().filter { n in
+            guard n.hasSuffix(".json"), !hay.contains(String(n.dropLast(5)) + ".mov") else { return false }
+            return ficha(n) != nil
+        }
+        return (siguen, rescatados, sobran)
+    }
+
     // MARK: - Qué sigue
 
     enum Permiso: Equatable { case si, sinPreguntar, no }

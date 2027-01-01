@@ -196,7 +196,14 @@ enum MomentArmado {
         let base = await MomentArmado.base(moment.url, plan: a.plan, duracion: duracion, fps: moment.fps, toma: moment.toma)
         // Si lo cortaron a medias, se hace entero después, con su grabación base.
         if base == nil { try Task.checkCancellation() }
-        RollosCamara.shared.revivir(rolloId, creado: moment.fecha, look: moment.look, retoque: moment.retoque)
+        let rollos = RollosCamara.shared
+        guard rollos.revivir(rolloId, creado: moment.fecha, look: moment.look, retoque: moment.retoque) else {
+            if let base { try? FileManager.default.removeItem(at: base.url) }
+            throw Falla.exportar("rollo")
+        }
+        // Un intento que no quedó escrito pudo dejar su toma en el rollo: sale, y entra la de ahora (con el tramo de ahora). La
+        // grabación apartada sigue en su lugar hasta que esta quede escrita (MomentsGuardado la quita después).
+        if MomentsGuardadoReglas.deOtroIntento(moment.id, en: rollos.rollo(rolloId)) { rollos.borrarToma(rolloId, moment.id) }
         guard let t = await RollosCamara.shared.agregar(u, tipo: .video, momento: true, a: rolloId, id: moment.id, fecha: moment.fecha) else {
             if let base { try? FileManager.default.removeItem(at: base.url) }
             throw Falla.exportar("rollo")

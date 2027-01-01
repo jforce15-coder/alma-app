@@ -30,6 +30,9 @@ final class RollosCamara: ObservableObject {
     /// Los Moments recién grabados que todavía no están en su rollo (MomentsGuardado.swift), junto a los rollos.
     nonisolated static var porGuardar: URL { raiz.deletingLastPathComponent().appendingPathComponent("PorGuardar", isDirectory: true) }
 
+    /// Las carpetas de rollos que no se pudieron leer (revivir), enteras y fuera de la lista: nada se escribe encima ni se borra.
+    nonisolated static var sinLeer: URL { raiz.deletingLastPathComponent().appendingPathComponent("RollosSinLeer", isDirectory: true) }
+
     nonisolated static func carpeta(_ id: UUID) -> URL { raiz.appendingPathComponent(id.uuidString, isDirectory: true) }
 
     nonisolated static func archivo(_ r: R.Rollo, _ nombre: String) -> URL { carpeta(r.id).appendingPathComponent(nombre) }
@@ -124,13 +127,27 @@ final class RollosCamara: ObservableObject {
 
     /// El rollo al que va un Moment apartado: si ya no está (era nuevo y la app se cerró antes de su primera toma), se hace otra
     /// vez con su mismo id, así todos los de ese día quedan juntos. Como todo rollo nuevo, se escribe con su primera toma.
-    func revivir(_ id: UUID, creado: Date, look: R.Look?, retoque: R.Retoque?) {
-        guard rollo(id) == nil else { return }
+    /// Si en el teléfono hay uno escrito con ese id, sigue ese; si no se puede leer, su carpeta se aparta entera. false: no se
+    /// pudo apartar, y entonces no se toca nada.
+    func revivir(_ id: UUID, creado: Date, look: R.Look?, retoque: R.Retoque?) -> Bool {
+        guard rollo(id) == nil else { return true }
+        let fm = FileManager.default, dir = Self.carpeta(id), escrito = dir.appendingPathComponent("rollo.json")
+        switch MomentsGuardadoReglas.alRevivir(id, hayEscrito: fm.fileExists(atPath: escrito.path), datos: try? Data(contentsOf: escrito)) {
+        case .nuevo: break
+        case .seguir(let r):
+            rollos.insert(r, at: rollos.firstIndex { $0.numero < r.numero } ?? rollos.endIndex)
+            return true
+        case .apartar:
+            Self.asegurar(Self.sinLeer)
+            let aparte = Self.sinLeer.appendingPathComponent(id.uuidString + "-" + UUID().uuidString, isDirectory: true)
+            guard (try? fm.moveItem(at: dir, to: aparte)) != nil else { return false }
+        }
         var r = R.Rollo(id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: creado)
         if let look { r.look = look }
         r.retoque = retoque
         rollos.insert(r, at: 0)
         nuevos.insert(id)
+        return true
     }
 
     /// El Moment ya está en Fotos: lo recuerda su toma en todos los rollos donde está (el suyo y los Recopilados).

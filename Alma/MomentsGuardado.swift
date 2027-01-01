@@ -38,6 +38,8 @@ final class MomentsGuardado: ObservableObject {
     private let rollos = RollosCamara.shared
     private var ahora = G.Ahora()
     private var porGuardar: [G.PorGuardar] = []
+    /// Los apartados que se leyeron sin su ficha (leerApartados): antes de armarlos se mira otra vez si ya se puede leer.
+    private var rescatados: Set<UUID> = []
     /// Los apartados que alguien tiene a la vista (la revisión) o que se están guardando: esos no se tocan.
     private var enRevision: Set<UUID> = []
     private var guardandose: Set<UUID> = []
@@ -78,12 +80,10 @@ final class MomentsGuardado: ObservableObject {
     func apartar(_ u: URL, _ p: G.PorGuardar, revisar: Bool) -> URL {
         let dir = RollosCamara.porGuardar, destino = dir.appendingPathComponent(p.archivo)
         RollosCamara.asegurar(dir)
-        guard escribir(p) else { return u }
-        do { try FileManager.default.moveItem(at: u, to: destino) } catch {
-            try? FileManager.default.removeItem(at: dir.appendingPathComponent(p.ficha))
-            return u
-        }
+        // Primero la grabación; sin su ficha igual se recuerda aquí y, si la app se cierra, se rescata (leerApartados).
+        do { try FileManager.default.moveItem(at: u, to: destino) } catch { return u }
         porGuardar.append(p)
+        if !escribir(p) { _ = escribir(p) }
         if revisar { enRevision.insert(p.id) }
         acomodar()
         return destino
@@ -158,17 +158,22 @@ final class MomentsGuardado: ObservableObject {
         return (try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
 
-    /// Lo que dejó la vez pasada: las tomas apartadas con su ficha. Una ficha sin su toma ya no sirve.
+    private nonisolated static func leerFicha(_ nombre: String) -> G.PorGuardar? {
+        (try? Data(contentsOf: RollosCamara.porGuardar.appendingPathComponent(nombre))).flatMap { try? JSONDecoder().decode(G.PorGuardar.self, from: $0) }
+    }
+
+    /// Lo que dejó la vez pasada: las tomas apartadas, con su ficha o, si no se lee, con valores por defecto. Una ficha sin su
+    /// toma ya no sirve.
     private func leerApartados() {
         let fm = FileManager.default, dir = RollosCamara.porGuardar
-        for u in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where u.pathExtension == "json" {
-            guard let d = try? Data(contentsOf: u), let p = try? JSONDecoder().decode(G.PorGuardar.self, from: d) else { continue }
-            if fm.fileExists(atPath: dir.appendingPathComponent(p.archivo).path) {
-                porGuardar.append(p)
-                // La app se cerró entre poner el archivo en el rollo y anotarlo: ese archivo sobra, aquí está la grabación.
-                rollos.barrerRestos(p.id, en: p.rollo)
-            } else { try? fm.removeItem(at: u) }
+        let hay = G.apartados((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [], rescate: UUID(), hoy: Date(), ficha: Self.leerFicha) { n in
+            (try? fm.attributesOfItem(atPath: dir.appendingPathComponent(n).path))?[.creationDate] as? Date
         }
+        porGuardar = hay.siguen
+        rescatados = hay.rescatados
+        // La app se cerró entre poner el archivo en el rollo y anotarlo: ese archivo sobra, aquí está la grabación.
+        for p in hay.siguen { rollos.barrerRestos(p.id, en: p.rollo) }
+        for n in hay.sobran { try? fm.removeItem(at: dir.appendingPathComponent(n)) }
         // Los temporales que quedaron a medias si la app se cerró.
         for u in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
         where [MomentArmado.temporalFotos, MomentArmado.temporalRescate].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
@@ -287,7 +292,7 @@ final class MomentsGuardado: ObservableObject {
             let libre = await Task.detached(priority: .utility) { RollosCamara.libre() }.value
             if let libre, libre < G.libreMinimo { return .sinEspacio }
             switch t {
-            case .guardar(let p): try await guardarSolo(p)
+            case .guardar(let p): try await guardarSolo(conFicha(p))
             case .copiar(let c): try await copiar(c)
             }
             return .hecho
@@ -329,6 +334,13 @@ final class MomentsGuardado: ObservableObject {
         }.value
     }
 
+    /// La ficha de un rescatado, si ahora sí se lee (con el teléfono bloqueado, iOS no la deja leer).
+    private func conFicha(_ p: G.PorGuardar) -> G.PorGuardar {
+        guard rescatados.remove(p.id) != nil, let f = Self.leerFicha(p.ficha), f.id == p.id else { return p }
+        if let i = porGuardar.firstIndex(where: { $0.id == p.id }) { porGuardar[i] = f }
+        return f
+    }
+
     /// Un Moment que nadie alcanzó a guardar: se arma con el tramo que la revisión habría sugerido y entra a su rollo.
     private func guardarSolo(_ p0: G.PorGuardar) async throws {
         var p = p0
@@ -349,8 +361,8 @@ final class MomentsGuardado: ObservableObject {
             let otro = fm.temporaryDirectory.appendingPathComponent(MomentArmado.temporalRescate + UUID().uuidString + ".mov")
             defer { try? fm.removeItem(at: otro) }   // al entrar al rollo ya se movió de ahí
             do { try fm.linkItem(at: url, to: otro) } catch { try fm.copyItem(at: url, to: otro) }
-            rollos.revivir(p.rollo, creado: p.fecha, look: p.look, retoque: p.retoque)
-            guard let t = await rollos.agregar(otro, tipo: .video, a: p.rollo, id: p.id, fecha: p.fecha),
+            guard rollos.revivir(p.rollo, creado: p.fecha, look: p.look, retoque: p.retoque),
+                  let t = await rollos.agregar(otro, tipo: .video, a: p.rollo, id: p.id, fecha: p.fecha),
                   rollos.quedoEscrita(t.id, en: p.rollo) else { throw MomentArmado.Falla.exportar("no quedó escrito") }
             quitarApartado(p.id)
             return

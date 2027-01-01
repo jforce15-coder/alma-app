@@ -105,6 +105,29 @@ let carpeta = ["rollo.json", "moment-\(uno.uuidString).mov", "base-\(uno.uuidStr
 revisa(G.restos(uno, en: carpeta) == Array(carpeta[1 ... 3]), "lo que dejó un intento cortado: solo lo de esa toma")
 revisa(G.restos(UUID(), en: carpeta).isEmpty, "sin intento cortado no sobra nada")
 
+// Guardar otra vez: sale la toma del intento anterior y entra la de ahora.
+revisa(G.deOtroIntento(c.id, en: nuevo) && !G.deOtroIntento(UUID(), en: nuevo) && !G.deOtroIntento(c.id, en: nil), "reconoce la toma de un intento anterior")
+var repetido = nuevo
+let corta = C.tomaMoment(id: c.id, archivo: c.archivo, duracion: 3)
+if G.deOtroIntento(corta.id, en: repetido) { repetido.tomas.removeAll { $0.id == corta.id } }
+repetido.tomas.append(corta)
+revisa(repetido.tomas.filter { $0.id == c.id } == [corta], "queda una sola, la de ahora")
+revisa(!G.quedo(corta, escrito: nuevo, hayArchivo: true), "con la de antes escrita, la de ahora todavía no quedó")
+
+// Un rollo que no está en la lista.
+revisa(G.alRevivir(nuevo.id, hayEscrito: false, datos: nil) == .nuevo, "sin nada escrito, es nuevo")
+revisa(G.alRevivir(nuevo.id, hayEscrito: true, datos: try! JSONEncoder().encode(nuevo)) == .seguir(nuevo), "si ahora se lee, sigue el que estaba")
+revisa([nil, Data(), Data("{".utf8), try! JSONEncoder().encode(viejo)].allSatisfy { G.alRevivir(nuevo.id, hayEscrito: true, datos: $0) == .apartar }, "si no se lee o es de otro, se aparta: nunca se escribe encima")
+
+// Lo apartado al abrir la app.
+let buena = G.PorGuardar(rollo: nuevo.id, fecha: hace(3), fps: 240), sinFicha = UUID(), rota = UUID(), sinVideo = G.PorGuardar(rollo: nuevo.id, fecha: hace(3), fps: 240), rescate = UUID()
+let enDisco = [buena.archivo, buena.ficha, sinFicha.uuidString + ".mov", rota.uuidString + ".mov", rota.uuidString + ".json", sinVideo.ficha, "otra.mov", UUID().uuidString + ".json"]
+let leidas = G.apartados(enDisco, rescate: rescate, hoy: hoy, ficha: { n in [buena, sinVideo].first { $0.ficha == n } }, fecha: { $0.hasPrefix(sinFicha.uuidString) ? hace(5) : nil })
+revisa(Set(leidas.siguen.map(\.id)) == [buena.id, sinFicha, rota] && leidas.siguen.contains(buena), "ninguna grabación queda invisible; con su ficha, tal cual")
+revisa(leidas.rescatados == [sinFicha, rota], "sin ficha o con la ficha rota, se rescata")
+revisa(leidas.siguen.contains(G.PorGuardar(id: sinFicha, rollo: rescate, fecha: hace(5), fps: 0)) && leidas.siguen.contains(G.PorGuardar(id: rota, rollo: rescate, fecha: hoy, fps: 0)), "con la fecha de su archivo, en un solo rollo")
+revisa(leidas.sobran == [sinVideo.ficha], "solo sobra la ficha que se lee y ya no tiene su grabación")
+
 // MARK: - Lo que se dice
 
 func dice(_ x: G.Ahora = G.Ahora(), _ t: G.Trabajo? = nil, pg: Int = 0, faltan f: [UUID] = [], probados: Set<UUID> = [], hechas: Int = 0, atascados: Int = 0) -> String {
