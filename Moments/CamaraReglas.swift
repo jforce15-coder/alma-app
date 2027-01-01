@@ -61,6 +61,11 @@ enum CamaraReglas {
         var base: Base? = nil
         /// El RAW de la foto (mismo rollo), si se tomó en ese formato: para compartirlo y editarlo a fondo.
         var raw: String? = nil
+        /// La zona horaria del teléfono al grabar un Moment («America/Guatemala»): su Session dice «por la tarde» con la hora de
+        /// allá aunque después se mire desde otro país. nil en los de antes (se usa la de ahora).
+        var zona: String? = nil
+        /// El Moment ya está en la app Fotos: el identificador de su copia (MomentsGuardadoReglas). nil: todavía no.
+        var enFotos: String? = nil
     }
 
     /// La grabación base de un Moment: su archivo dentro del rollo, tal como salió de la cámara, y con qué se grabó.
@@ -145,11 +150,12 @@ enum CamaraReglas {
     /// El Look: pocos, de película clásica y con grano (Juan: «no tantos efectos, más old school»).
     enum Look: String, Codable, CaseIterable {
         /// Cine va primero y es el de fábrica en un rollo nuevo (Juan, 24-dic-2026: «este debería ser el preset por default»).
-        case cine, calida, suave, viva, byn
+        case cine, editorial, calida, suave, viva, byn
 
         var nombre: String {
             switch self {
             case .cine: return "Cine"
+            case .editorial: return "Editorial"
             case .calida: return "Cálida"
             case .suave: return "Suave"
             case .viva: return "Viva"
@@ -160,6 +166,8 @@ enum CamaraReglas {
             switch self {
             // El color de Cine es una receta aparte que se adapta a la luz (CineReglas); esto es lo que se ve en vivo, su grano y viñeta.
             case .cine: return AjusteLook(calidez: 0, desvanecido: 0.2, saturacion: 0.92, contraste: 1.03, brillo: -0.015, grano: 0.03, vineta: 0.3, byn: false, teal: 0.07)
+            // Luz de tarde, poco contraste y sombras café en vez de negras (el de las Sessions).
+            case .editorial: return AjusteLook(calidez: 0.1, desvanecido: 0, saturacion: 0.88, contraste: 1, brillo: 0, grano: 0.028, vineta: 0.2, byn: false, cafe: 1)
             case .calida: return AjusteLook(calidez: 0.6, desvanecido: 0.35, saturacion: 0.95, contraste: 1.04, brillo: 0.01, grano: 0.05, vineta: 0.6, byn: false)
             case .suave: return AjusteLook(calidez: 0.15, desvanecido: 0.6, saturacion: 0.78, contraste: 0.92, brillo: 0.02, grano: 0.04, vineta: 0.35, byn: false)
             case .viva: return AjusteLook(calidez: 0.05, desvanecido: 0, saturacion: 1.22, contraste: 1.08, brillo: 0, grano: 0.035, vineta: 0.3, byn: false)
@@ -181,7 +189,14 @@ enum CamaraReglas {
         var byn: Bool
         /// Cuánto teal se ve encima de la imagen en vivo (solo la vista previa de Cine).
         var teal = 0.0
+        /// Cuánto se vuelven café las sombras y crema lo blanco (`cafeSombra`, `cafeLuz`): 0 nada, 1 todo.
+        var cafe = 0.0
     }
+
+    /// A dónde llegan lo negro y lo blanco con `cafe` en 1, en luz lineal (como trabaja Core Image): un café profundo, nunca
+    /// negro, y un blanco crema.
+    static let cafeSombra = (r: 0.024, g: 0.018, b: 0.011)
+    static let cafeLuz = (r: 0.974, g: 0.953, b: 0.911)
 
     /// Las tres formas del gancho, la inferida primero (Juan, 13-dic-2026).
     enum FormaGancho: String, Codable, CaseIterable {
@@ -233,7 +248,7 @@ enum CamaraReglas {
     }
 
     enum Plantilla: String, Codable, CaseIterable {
-        case postal, cartel, diario, fecha, sinTitulo
+        case postal, cartel, diario, fecha, editorial, sinTitulo
 
         var nombre: String {
             switch self {
@@ -241,6 +256,7 @@ enum CamaraReglas {
             case .cartel: return "Cartel"
             case .diario: return "Diario"
             case .fecha: return "Fecha"
+            case .editorial: return "Editorial"
             case .sinTitulo: return "Sin título"
             }
         }
@@ -250,6 +266,7 @@ enum CamaraReglas {
             case .cartel: return "palabra enorme"
             case .diario: return "una línea"
             case .fecha: return "sello de rollo"
+            case .editorial: return "portada y firma"
             case .sinTitulo: return ""
             }
         }
@@ -279,6 +296,8 @@ enum CamaraReglas {
         var titulo = Titulo()
         /// Un Recopilado (RecopiladoReglas.swift): Moments escogidos de otros rollos. nil en un rollo de siempre.
         var recopilado: Bool? = nil
+        /// Lo que dura el fundido entre una toma y la siguiente, en segundos. nil: cortes secos, como siempre.
+        var fundido: Double? = nil
 
         init(id: UUID = UUID(), numero: Int, creado: Date) {
             self.id = id; self.numero = numero; self.creado = creado
@@ -298,6 +317,7 @@ enum CamaraReglas {
             titulo = try c.decodeIfPresent(Titulo.self, forKey: .titulo) ?? Titulo()
             recopilado = try c.decodeIfPresent(Bool.self, forKey: .recopilado)
             retoque = try c.decodeIfPresent(Retoque.self, forKey: .retoque)
+            fundido = try c.decodeIfPresent(Double.self, forKey: .fundido)
         }
     }
 
@@ -447,18 +467,30 @@ enum CamaraReglas {
         var duracion: Double { hasta - desde }
     }
 
-    /// Las tomas una tras otra, en el orden de la tira (cortes secos en esta rebanada). Las de duración 0 no entran.
-    static func linea(_ tomas: [Toma]) -> [Tramo] {
+    /// Las tomas una tras otra, en el orden de la tira. Las de duración 0 no entran. Con `fundido`, cada una empieza un poco antes
+    /// de que termine la de antes; sin él, cortes secos.
+    static func linea(_ tomas: [Toma], fundido: Double = 0) -> [Tramo] {
         var r: [Tramo] = []
         var t = 0.0
         for (i, toma) in tomas.enumerated() {
             let d = duracionUtil(toma)
             guard d > 0 else { continue }
+            if let antes = r.last { t -= cruce(antes.duracion, d, fundido) }
             let fi = toma.tipo == .foto ? 0 : toma.inicio
             r.append(Tramo(indice: i, tipo: toma.tipo, desde: t, hasta: t + d, fuenteInicio: fi, fuenteFin: fi + d))
             t += d
         }
         return r
+    }
+
+    /// Lo que se enciman dos tomas seguidas: el fundido pedido, sin pasar de un tercio de la más corta (así una toma nunca se
+    /// funde con dos a la vez).
+    static func cruce(_ a: Double, _ b: Double, _ fundido: Double) -> Double { max(0, min(fundido, min(a, b) / 3)) }
+
+    /// De 0 a 1 sin golpes: lento al empezar y al terminar.
+    static func suave(_ x: Double) -> Double {
+        let p = max(0, min(1, x))
+        return p * p * (3 - 2 * p)
     }
 
     static func duracionTotal(_ tomas: [Toma]) -> Double { tomas.reduce(0) { $0 + duracionUtil($1) } }
@@ -516,6 +548,7 @@ enum CamaraReglas {
         switch p {
         case .postal: return [.grande, .cursiva, .chica]
         case .cartel: return [.cursiva, .grande, .chica]
+        case .editorial: return [.grande, .cursiva, .chica]
         case .diario: return [.cursiva]
         case .fecha, .sinTitulo: return []
         }
@@ -526,7 +559,7 @@ enum CamaraReglas {
         switch t.plantilla {
         case .sinTitulo: return false
         case .fecha: return true
-        case .postal, .cartel: return !(t.grande + t.cursiva).trimmingCharacters(in: .whitespaces).isEmpty
+        case .postal, .cartel, .editorial: return !(t.grande + t.cursiva).trimmingCharacters(in: .whitespaces).isEmpty
         case .diario: return !t.cursiva.trimmingCharacters(in: .whitespaces).isEmpty
         }
     }
@@ -538,6 +571,44 @@ enum CamaraReglas {
         let inicio = max(finGancho ?? 0, total - tituloSegundos)
         guard total - inicio >= 1 else { return nil }
         return (inicio, total)
+    }
+
+    // MARK: - Portada y firma (la plantilla Editorial)
+
+    static let portadaSegundos = 3.2
+    static let firmaSegundos = 2.4
+    /// Lo que tardan en entrar y salir la portada y la firma.
+    static let entradaEditorial = 0.8
+
+    /// La portada va al empezar. Con gancho no sale (un solo texto por pantalla: el gancho manda).
+    static func tramoPortada(total: Double, conGancho: Bool) -> (inicio: Double, fin: Double)? {
+        guard total >= 2, !conGancho else { return nil }
+        return (0, min(portadaSegundos, total * 0.5))
+    }
+
+    /// La firma va en el respiro del final, sobre crema. Nunca encima del gancho.
+    static func tramoFirma(total: Double, finGancho: Double?) -> (inicio: Double, fin: Double)? {
+        guard total >= 2 else { return nil }
+        let inicio = max(finGancho ?? 0, total - min(firmaSegundos, total * 0.35))
+        return total - inicio >= 0.7 ? (inicio, total) : nil
+    }
+
+    /// Cuánto se ve la portada en el segundo `t`: entra y sale suave.
+    static func opacidadPortada(_ t: Double, inicio: Double, fin: Double) -> Double {
+        guard t >= inicio, t < fin else { return 0 }
+        let entra = min(entradaEditorial, (fin - inicio) / 3)
+        return suave((t - inicio) / entra) * suave((fin - t) / entra)
+    }
+
+    /// Cuánto se ve la firma: entra suave y se queda hasta el final.
+    static func opacidadFirma(_ t: Double, inicio: Double, fin: Double) -> Double {
+        guard t >= inicio else { return 0 }
+        return suave((t - inicio) / min(entradaEditorial, max(0.1, (fin - inicio) / 2)))
+    }
+
+    /// El texto de la firma: el título en una sola línea.
+    static func firma(_ t: Titulo) -> String {
+        [t.grande, t.cursiva].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     // MARK: - Subtítulos palabra por palabra
@@ -638,9 +709,7 @@ enum CamaraReglas {
     /// El acercamiento suave de una foto: de 1 a 1,08 a lo largo de su tiempo, lento al empezar y al terminar.
     static func zoomFoto(t: Double, duracion: Double = duracionFoto) -> Double {
         guard duracion > 0 else { return 1 }
-        let x = max(0, min(1, t / duracion))
-        let s = x * x * (3 - 2 * x)
-        return 1 + (zoomFotoMaximo - 1) * s
+        return 1 + (zoomFotoMaximo - 1) * suave(t / duracion)
     }
 
     /// Hacia dónde está girado un video según su transformación (a, b, c, d) de iOS.

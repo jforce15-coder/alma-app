@@ -37,9 +37,10 @@ enum MomentoImagen {
               let cargado = try? await pista.load(.timeRange, .nominalFrameRate) else { return nil }
         let (rango, cuadros) = cargado
         let inicio = rango.start.seconds.isFinite ? rango.start.seconds : 0
-        return await Task.detached(priority: .userInitiated) {
+        let lee = Task.detached(priority: .userInitiated) {
             MomentoImagen.leer(a, pista: pista, inicio: inicio, fps: Double(cuadros))
-        }.value
+        }
+        return await withTaskCancellationHandler { await lee.value } onCancel: { lee.cancel() }
     }
 
     private static func leer(_ a: AVAsset, pista: AVAssetTrack, inicio: Double, fps: Double) -> Luces? {
@@ -54,6 +55,7 @@ enum MomentoImagen {
         var medidas: [(Double, Double, [Double])] = []
         var anchoPlano = 0, altoPlano = 0
         while let muestra = salida.copyNextSampleBuffer() {
+            if Task.isCancelled { lector.cancelReading(); return nil }
             guard let px = CMSampleBufferGetImageBuffer(muestra) else { continue }
             let t = CMSampleBufferGetPresentationTimeStamp(muestra).seconds - inicio
             guard t.isFinite else { continue }

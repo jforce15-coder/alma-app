@@ -49,7 +49,9 @@ struct EdicionCamaraVista: View {
         .toolbarBackground(EstiloCamara.negro, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task(id: rollo) { await rearmar() }
+        .onAppear { MomentsGuardado.shared.editar(true) }
         .onDisappear {
+            MomentsGuardado.shared.editar(false)
             rep.pause()
             if voz.grabando { Task { await voz.terminar() } }
         }
@@ -181,7 +183,8 @@ struct EdicionCamaraVista: View {
                     BotonCamara(titulo: l.nombre, elegido: r.look == l) { rollos.cambiar(id) { $0.look = l } }
                 }
             }
-            nota(r.look == .cine ? "Color de cine que se adapta solo a la luz de cada toma." : "De película clásica, con grano suave.")
+            nota(r.look == .cine ? "Color de cine que se adapta solo a la luz de cada toma."
+                : r.look == .editorial ? "Luz de tarde, sombras café y grano fino." : "De película clásica, con grano suave.")
             RetoqueCamara(retoque: r.retoque ?? R.Retoque()) { q in rollos.cambiar(id) { $0.retoque = q.nada ? nil : q } }
                 .id(r.id)
         }
@@ -396,6 +399,7 @@ struct PanelTitulo: View {
     private var nota: String {
         switch rollo.titulo.plantilla {
         case .sinTitulo: return "El video sale sin título."
+        case .editorial: return "Portada al empezar y firma pequeña al final. Con gancho, la portada no sale."
         case .fecha: return "Sale el sello " + R.sello(numero: rollo.numero, fecha: rollo.creado) + " al final."
         default: return "Sale en los últimos 3 s, nunca encima del gancho."
         }
