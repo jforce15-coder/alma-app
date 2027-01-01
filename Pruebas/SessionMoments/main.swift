@@ -1,6 +1,6 @@
 // Pruebas de las Sessions de Moments (Moments/SessionMomentsReglas.swift; Juan, 1-ene-2027): agrupar por salida (pausa de 60 min,
 // medianoche, otra zona horaria), corregir a mano, el nombre, escoger para el video y la receta Editorial.
-//   swiftc Moments/CamaraReglas.swift Moments/SessionMomentsReglas.swift Pruebas/SessionMoments/main.swift -o /tmp/session-moments && /tmp/session-moments
+//   swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Alma/MomentsGuardadoReglas.swift Moments/SessionMomentsReglas.swift Pruebas/SessionMoments/main.swift -o /tmp/session-moments && /tmp/session-moments
 // Las corre el robot en cada PR (testflight.yml, «Probar las Sessions de Moments»). Datos inventados.
 import Foundation
 
@@ -152,6 +152,21 @@ if let a = C.tramoPortada(total: 5, conGancho: false), let b = C.tramoFirma(tota
 revisa(C.tramoPortada(total: 30, conGancho: true) == nil && C.tramoFirma(total: 6, finGancho: 6) == nil, "el gancho manda: un solo texto por pantalla")
 revisa(C.cafeSombra.r > C.cafeSombra.g && C.cafeSombra.g > C.cafeSombra.b && C.cafeSombra.b > 0 && C.cafeLuz.r > C.cafeLuz.b && C.cafeLuz.r < 1, "lo negro queda café y lo blanco, crema")
 revisa(C.Look.allCases.filter { $0.ajuste.cafe > 0 } == [.editorial], "solo el Look Editorial tiñe de café")
+
+// MARK: - El video es un Recopilado: no cuenta como Moments nuevos ni los copia otra vez a Fotos
+
+typealias Q = RecopiladoReglas
+var origen = C.Rollo(numero: 1, creado: t0)
+origen.tomas = (0 ..< 3).map { C.tomaMoment(archivo: "m\($0).mov", duracion: 5) }
+func hecho(_ r: C.Rollo) -> C.Rollo { S.vestir(Q.armar(r.tomas.map { Q.Elegible(rollo: r, toma: $0, creado: t0) }, numero: 2, creado: t0), titulo: p) }
+let suVideo = hecho(origen)
+revisa(suVideo.recopilado == true && suVideo.tomas.map(\.id) == origen.tomas.map(\.id), "el video es un Recopilado con las mismas tomas")
+let conVideo = Q.elegibles([suVideo, origen])
+revisa(conVideo.count == 3 && conVideo.allSatisfy { $0.rollo.id == origen.id && $0.toma.fin == 5 }, "en Tus Moments siguen siendo tres, los de origen y enteros")
+revisa(MomentsGuardadoReglas.faltan([suVideo, origen]).count == 3, "a Fotos va cada uno una sola vez")
+origen.tomas = origen.tomas.map { var x = $0; x.enFotos = "ya"; return x }
+revisa(MomentsGuardadoReglas.faltan([suVideo, origen]).isEmpty, "si ya están en Fotos, el video no los manda otra vez")
+revisa(MomentsGuardadoReglas.faltan([hecho(origen)]).isEmpty, "ni aunque se borre su rollo de origen")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)

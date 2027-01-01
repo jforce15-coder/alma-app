@@ -1471,6 +1471,16 @@ jobs:
           grep -q 'if nombre == CocinaReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::tema_cocina se atiende en herramientaCliente y pasa a la página (emitir)."; exit 1; }
           grep -q '"tema_cocina"' Alma/CoroTrabajoReglas.swift || { echo "::error file=Alma/CoroTrabajoReglas.swift::tema_cocina no espera respuesta: sin música de espera."; exit 1; }
 
+      # Abrir una pantalla de Alma en una llamada (Juan, 1-ene-2027: «abre el área de entretenimiento en pantalla»; Hub
+      # apps-script/manos.js, abrir_pantalla): solo las de la lista, la página del inicio la abre y la llamada sigue.
+      - name: Probar abrir una pantalla de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/PantallaAlmaReglas.swift Pruebas/PantallaAlma/main.swift -o /tmp/pantalla
+          /tmp/pantalla
+          grep -q 'if nombre == PantallaAlmaReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::abrir_pantalla se atiende en herramientaCliente y pasa a la página (emitir)."; exit 1; }
+          grep -q '"abrir_pantalla"' Alma/CoroTrabajoReglas.swift || { echo "::error file=Alma/CoroTrabajoReglas.swift::abrir_pantalla contesta al instante: sin música de espera."; exit 1; }
+
       # Mandado de transporte, «llévame a casa» (Juan, 18-dic-2026; Hub Decisión 110, js/alma-transporte.js): Uber con la ruta
       # lista, la espera con lo-fi, recogido y llegaste con el GPS (nunca inventados) y la Pantalla del transporte en la página.
       - name: Probar Transporte
@@ -3327,7 +3337,7 @@ jobs:
           if grep -nE 'AVMutableComposition|AVAssetExportSession|URLSession|https?://|PHAsset|CLLocation|removeItem|moveItem|borrar' Moments/SessionMomentsReglas.swift Alma/SessionMoments.swift Alma/SessionMomentsVista.swift Alma/EditorialCamara.swift; then
             echo "::error::Una Session no arma video por su cuenta (CamaraVideo), no usa la red, el carrete ni la ubicación, y no mueve ni borra Moments."; exit 1
           fi
-          xcrun swiftc Moments/CamaraReglas.swift Moments/SessionMomentsReglas.swift Pruebas/SessionMoments/main.swift -o /tmp/session-moments
+          xcrun swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Alma/MomentsGuardadoReglas.swift Moments/SessionMomentsReglas.swift Pruebas/SessionMoments/main.swift -o /tmp/session-moments
           /tmp/session-moments
 
       # Juan, 1-ene-2027: «Necesito que se guarden automáticamente en el teléfono» (MomentsGuardadoReglas).
