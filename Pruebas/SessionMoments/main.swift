@@ -89,7 +89,7 @@ var conNombre = tarde
 conNombre.nombre = "Camino al río"
 let pn = S.portada(conNombre, aqui: gt)
 revisa(pn.grande == "Camino" && pn.cursiva == "al río" && pn.chica == "JUEVES 31 DE DICIEMBRE" && C.firma(pn) == "Camino al río", "con nombre: dos ideas, la fecha y la firma")
-revisa(S.dosIdeas("Atardecer") == ("Atardecer", "") && S.dosIdeas("The Walk") == ("The Walk", "") && S.dosIdeas("Un día muy largo") == ("Un día", "muy largo"), "sin palabra de enlace: entero o a la mitad")
+revisa(S.dosIdeas("Atardecer") == ("Atardecer", "") && S.dosIdeas("Tarde larga") == ("Tarde larga", "") && S.dosIdeas("Un día muy largo") == ("Un día", "muy largo"), "sin palabra de enlace: entero o a la mitad")
 
 // MARK: - Escoger para el video
 
