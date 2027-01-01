@@ -434,8 +434,10 @@ enum SesionesReglas {
     /// forma segura, y el resultado del paso lo dice. Un confirm() o un prompt() SIEMPRE se cancela: un agente nunca acepta
     /// solo algo que puede borrar, enviar o pagar (eso pasa por el permiso de Juan en el Hub).
     enum Pide: Equatable {
-        case alerta(String), confirmacion(String), pregunta(String), ventana(String), app(String), camara, archivos
+        case alerta(String), confirmacion(String), pregunta(String), ventana(String), app(String), camara, archivos, llaveAcceso
     }
+    /// Lo que la página pidió en un paso: seis como mucho, y la llave de acceso una sola vez.
+    static func sumar(_ p: Pide, a l: [Pide]) -> [Pide] { l.count >= 6 || (p == .llaveAcceso && l.contains(p)) ? l : l + [p] }
     static let pideMax = 160
     /// Lo que contesta la pestaña a un confirm() de la página: siempre que no. No lo cambies a «sí»: lo que borra, envía o
     /// paga pasa por el permiso de Juan en el Hub, nunca por una ventana que nadie ve.
@@ -460,6 +462,7 @@ enum SesionesReglas {
         case .app(let e): return "La página quiso abrir otra app (\(corto(e))): no se abrió."
         case .camara: return "La página pidió la cámara o el micrófono: se negó."
         case .archivos: return "La página quiso abrir el selector de archivos del aparato: no se abrió. Los archivos van con adjuntar."
+        case .llaveAcceso: return "La página pidió una llave de acceso (passkey): en esta app no funciona. Elige entrar con contraseña; la escribe Juan."
         }
     }
     /// ¿Eso deja sin hacer lo que el paso quería? (la confirmación o la pregunta canceladas)

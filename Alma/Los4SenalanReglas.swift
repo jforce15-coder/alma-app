@@ -37,6 +37,8 @@ enum Los4SenalanReglas {
         var ayuda: Ayuda
         var detalle: String
         var x: Double, y: Double, w: Double, h: Double
+        /// Un paso de una página de entrar (Los4EntradaReglas): su frase y cuándo se quita son los de ahí.
+        var entrada = false
         /// La misma cosa en la misma página (redondeada: un reacomodo de un punto no la vuelve nueva).
         var llave: String { "\(ayuda.rawValue):\(Marca.casilla(x)):\(Marca.casilla(y))" }
         private static func casilla(_ v: Double) -> Int {
@@ -92,6 +94,8 @@ enum Los4SenalanReglas {
     static func frase(_ m: Marca, sitio: String) -> String {
         switch m.ayuda {
         case .clave:
+            // En una página de entrar, el paso que falta (Los4EntradaReglas): «Llena aquí tu usuario…», nunca otra cosa.
+            if m.entrada, let f = Los4EntradaReglas.frase(m.detalle, sitio: sitio) { return f }
             switch m.detalle {
             case "codigo": return "Código para \(sitio). Lo escribes tú."
             case "tarjeta": return "Tarjeta para \(sitio). La escribes tú."
@@ -278,9 +282,11 @@ enum Los4SenalanReglas {
       [].forEach.call(document.querySelectorAll('iframe'),function(f){if(PAGO_SRC.test(f.getAttribute('src')||'')&&f.getBoundingClientRect().width>=6)conTarjeta=true;});
       if(SOLO)return JSON.stringify({a:out.slice(0,16),t:conTarjeta});
       var B=/^(continuar|siguiente|seguir|entrar|iniciar sesi[oó]n|acceder|ingresar|next|continue|sign in|log ?in)\b/i;
+      /* Entrar con otra red, la contraseña olvidada, crear cuenta o la ayuda nunca es «Aquí sigues». */
+      var NO=/(olvid|forgot|recuper|crea|create|registr|sign ?up|ayuda|help|\b(con|with|usando|using) |google|facebook|apple|microsoft|passkey|llave de acceso)/i;
       var bs=[].slice.call(document.querySelectorAll('button,input[type=submit],[role=button],a.button,a.btn')).slice(0,200);
       for(var i=0;i<bs.length;i++){var b=bs[i];if(b.disabled)continue;var tx=(b.innerText||b.value||b.getAttribute('aria-label')||'').trim();
-        if(tx.length<40&&B.test(tx)&&add('sigue',b))break;}
+        if(tx.length<40&&B.test(tx)&&!NO.test(tx)&&add('sigue',b))break;}
       return JSON.stringify({a:out.slice(0,16),t:conTarjeta});
     }catch(x){return '{"a":[],"t":true}';}})()
     """#

@@ -25,6 +25,11 @@ final class Los4Senalan: ObservableObject {
     private var solos = 0
     /// Los motivos de privacidad que el Revisor ya marcó solo en esta página (uno, una vez).
     private var marcados = Set<String>()
+    typealias E = Los4EntradaReglas
+    /// En una página de entrar: los pasos ya señalados en esta página y hasta cuándo se mira si toca el siguiente.
+    private var pasos = Set<String>()
+    private var hastaEntrada = Date.distantPast
+    private var enEntrada = false
     /// Quién puede salir ahora (Los4SenalanReglas.presencia).
     private var presencia = R.Presencia.nadie
     /// Dónde termina el aviso «Te toca a ti» en la pantalla (0: no está): el Revisor marca siempre debajo de él.
@@ -35,7 +40,7 @@ final class Los4Senalan: ObservableObject {
 
     /// La página terminó de cargar: después de un respiro, salen los que tienen algo que señalar (como mucho R.Num.tope).
     func llego(_ nav: Navegador) {
-        vistas = []; marcados = []; solos = 0
+        vistas = []; marcados = []; solos = 0; pasos = []; enEntrada = false
         empieza(nav)
     }
 
@@ -49,6 +54,7 @@ final class Los4Senalan: ObservableObject {
         calla()
         guard presencia != .nadie, !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
         web = nav.web
+        hastaEntrada = Date().addingTimeInterval(E.Num.tope)
         luego(R.Num.respiro) { [weak self] in self?.mirar(pedido: false) }
     }
 
@@ -67,25 +73,78 @@ final class Los4Senalan: ObservableObject {
         reloj?.cancel(); reloj = nil; cola = []
         if turno != nil { turno = nil }
         if vuelta != nil { vuelta = nil }
+        // Un sitio que entra en dos pasos cambia la dirección sin cargar otra página: se vuelve a mirar qué falta (si carga, `llego`).
+        guard enEntrada, presencia != .nadie else { return }
+        enEntrada = false; pasos = []
+        luego(E.Num.mira) { [weak self] in
+            guard let self, let w = self.web, ManosAlma.shared.nav?.web === w else { return }
+            self.mirar(pedido: false)
+        }
     }
 
     /// Mira la página ahora y entrega lo que se puede señalar en ella, con su sitio de verdad. Si algo cambió mientras
     /// contestaba (la página, la fila, la dirección), no entrega nada.
     private func leer(_ fin: @escaping (_ marcas: [R.Marca], _ sitio: String) -> Void) {
+        correr(presencia == .fila ? R.sondeo : R.sondeoClave) { j, u, w in
+            let sitio = R.sitio(u.host)
+            fin(R.seguras(R.marcas(j), segura: u.scheme?.lowercased() == "https", sitio: sitio,
+                          privada: MundoReglas.esPrivada(host: u.host ?? "", ruta: u.path, titulo: w.title ?? ""), tarjeta: R.hayTarjeta(j)), sitio)
+        }
+    }
+    private func correr(_ js: String, _ fin: @escaping (_ json: String?, _ u: URL, _ w: WKWebView) -> Void) {
         guard presencia != .nadie, let w = web, !w.isLoading, let u = w.url else { return }
-        let esta = visita, js = presencia == .fila ? R.sondeo : R.sondeoClave
+        let esta = visita
         w.evaluateJavaScript(js, in: nil, in: .defaultClient) { [weak self, weak w] r in
             DispatchQueue.main.async {
                 guard let self, let w, self.presencia != .nadie, self.web === w, self.visita == esta, !w.isLoading, w.url == u,
                       case .success(let v) = r else { return }
-                let j = v as? String, sitio = R.sitio(u.host)
-                fin(R.seguras(R.marcas(j), segura: u.scheme?.lowercased() == "https", sitio: sitio,
-                              privada: MundoReglas.esPrivada(host: u.host ?? "", ruta: u.path, titulo: w.title ?? ""), tarjeta: R.hayTarjeta(j)), sitio)
+                fin(v as? String, u, w)
             }
         }
     }
 
+    // MARK: - En una página de entrar (Los4EntradaReglas)
+
+    /// ¿Se mira si es de entrar? Con los 4 en su fila o con la pausa por la contraseña; el código y la tarjeta van aparte.
+    private var miraEntrada: Bool { presencia == .fila || presencia == .solo("clave") }
+    /// Juan tiene el cursor en la página (también en un marco): ya sabe dónde va, no se le señala nada.
+    private var conCursor: Bool { web?.scrollView.subviews.contains { $0.isFirstResponder } ?? false }
+
+    /// El paso que falta ahora (con candado y un sitio claro). Solo sale qué paso es y dónde está; de un campo, si está vacío.
+    private func leerEntrada(_ fin: @escaping (_ v: E.Vista, _ sitio: String) -> Void) {
+        correr(E.sondeo) { j, u, _ in
+            var v = E.vista(j)
+            let sitio = R.sitio(u.host)
+            if u.scheme?.lowercased() != "https" || sitio.isEmpty { v.marca = nil }
+            fin(v, sitio)
+        }
+    }
     private func mirar(pedido: Bool) {
+        guard miraEntrada else { mirarPagina(pedido: pedido); return }
+        leerEntrada { [weak self] v, sitio in
+            guard let self else { return }
+            self.enEntrada = v.es
+            guard v.es else { self.mirarPagina(pedido: pedido); return }
+            self.entrada(v, sitio, pedido: pedido)
+        }
+    }
+    /// Señala el paso que toca, o espera a que toque. Como mucho dos minutos por página.
+    private func entrada(_ v: E.Vista, _ sitio: String, pedido: Bool) {
+        if let m = E.toca(v, escribe: v.cursor && conCursor, ya: pasos, pedido: pedido) {
+            pasos.insert(m.detalle)
+            sale(m, sitio, pedido: pedido)
+        } else if pasos.count < E.Paso.allCases.count, Date() < hastaEntrada {
+            luego(E.Num.mira) { [weak self] in self?.otraMirada() }
+        }
+    }
+    private func otraMirada() {
+        leerEntrada { [weak self] v, sitio in
+            guard let self, v.es else { return }
+            self.entrada(v, sitio, pedido: false)
+        }
+    }
+
+    private func mirarPagina(pedido: Bool) {
         leer { [weak self] m, _ in
             guard let self else { return }
             if case .solo(let motivo) = self.presencia { self.cola = R.delMotivo(m, motivo, ya: self.marcados) }
@@ -104,25 +163,50 @@ final class Los4Senalan: ObservableObject {
             self.vistas.insert(m.llave)
             if case .solo(let motivo) = self.presencia { self.marcados.insert(motivo) }
             if !pedido { self.solos += 1 }
-            self.turno = Turno(marca: m, desde: Date(), sitio: sitio)
-            // Con VoiceOver, la frase se dice (el dibujo no se lee), menos encima del aviso «Te toca a ti».
-            if R.seDice(m, self.presencia, pedido: pedido), UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: R.frase(m, sitio: sitio)) }
-            self.luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.sale) + R.Num.queda) { [weak self] in self?.volver(pedido: pedido) }
+            self.sale(m, sitio, pedido: pedido)
+        }
+    }
+
+    /// Sale a señalar. Mientras está afuera se vuelve a medir: si la página se acomodó, el recuadro va con la cosa; si ya no
+    /// está, o Juan puso el cursor en el campo, vuelve enseguida (antes se quedaba quieto y caía sobre lo de al lado).
+    private func sale(_ m: R.Marca, _ sitio: String, pedido: Bool) {
+        turno = Turno(marca: m, desde: Date(), sitio: sitio)
+        // Con VoiceOver, la frase se dice (el dibujo no se lee), menos encima del aviso «Te toca a ti».
+        if R.seDice(m, self.presencia, pedido: pedido), UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: R.frase(m, sitio: sitio)) }
+        sigue(hasta: Date().addingTimeInterval(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.sale) + R.Num.queda), pedido: pedido)
+    }
+    private func sigue(hasta: Date, pedido: Bool) {
+        let falta = hasta.timeIntervalSinceNow
+        guard falta > 0 else { volver(pedido: pedido); return }
+        luego(min(falta, E.Num.sigue)) { [weak self] in
+            guard let self, let t = self.turno else { return }
+            // Si la página no contesta, igual se quita a su hora.
+            self.luego(max(0.05, hasta.timeIntervalSinceNow)) { [weak self] in self?.volver(pedido: pedido) }
+            let ahora: (R.Marca?) -> Void = { [weak self] m in
+                guard let self, self.turno?.desde == t.desde else { return }
+                guard let m else { self.volver(pedido: pedido); return }
+                if self.turno?.marca != m { self.turno?.marca = m }
+                self.sigue(hasta: hasta, pedido: pedido)
+            }
+            if t.marca.entrada { self.leerEntrada { [weak self] v, _ in ahora(E.sigue(t.marca, v, escribe: v.cursor && self?.conCursor == true)) } }
+            else { self.leer { m, _ in ahora(R.sigueAhi(t.marca, en: m)) } }
         }
     }
 
     private func volver(pedido: Bool) {
         guard let t = turno else { return }
+        reloj?.cancel()
         turno = nil
         vuelta = Vuelta(marca: t.marca, desde: Date())
         luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.vuelve) + R.Num.entre) { [weak self] in
             guard let self else { return }
             self.vuelta = nil
-            self.siguiente(pedido: pedido)
+            if t.marca.entrada { self.otraMirada() } else { self.siguiente(pedido: pedido) }
         }
     }
 
     private func luego(_ s: TimeInterval, _ hacer: @escaping () -> Void) {
+        reloj?.cancel()   // uno solo: el que se pone deja sin efecto al de antes
         let w = DispatchWorkItem(block: hacer)
         reloj = w
         DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)

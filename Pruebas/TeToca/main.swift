@@ -40,6 +40,7 @@ revisa([T.Que.permiso, .pago, .safari, .boton].allSatisfy { !$0.abreGrande }, "u
 do {
     revisa(T.aviso(nav(pausa: "clave"))?.frase == "Navegador · Inicia sesión en airbnb.com", "«Navegador · Inicia sesión en airbnb.com» (la frase del modo enfoque)")
     revisa(T.aviso(nav(pausa: "codigo", sitio: ""))?.frase == "Navegador · Escribe el código de la página", "sin sitio dice «la página»")
+    revisa(T.aviso(nav(pausa: "clave"))?.mas.contains("te llevan") == true && T.aviso(nav(pausa: "clave"))?.mas.contains("Listo, sigue") == true, "al abrir la instrucción de entrar: siguen solos, y el botón si no")
     revisa(T.aviso(nav(pausa: "clave"))?.ayuda.contains("Listo, sigue") == true, "la pantalla privada dice cómo seguir: «Listo, sigue»")
     revisa(T.aviso(nav(espera: "pago"))?.ayuda.contains("nunca pagan") == true, "el pago lo hace Juan, nunca los agentes")
     revisa(T.Que.clave.conListo && T.Que.captcha.conListo && T.Que.safari.conListo && !T.Que.permiso.conListo && !T.Que.pago.conListo, "«Listo, sigue» en las pantallas privadas y en la espera del Safari")
@@ -50,6 +51,10 @@ do {
     var b = nav("trabajando"); b.boton = "Eliminar · Ana"
     let a = T.aviso(b)
     revisa(a?.que == .boton && a?.frase == "Navegador · Eliminar · Ana" && a?.ayuda.contains("Eliminar · Ana") == true && a?.ayuda.contains("Los agentes no lo tocan") == true, "dice cuál es el botón y que lo toca él")
+    var pedido = nav(pausa: "boton"); pedido.boton = "Copia «App ID»"; pedido.explica = "Está en Settings › API keys and IDs. No es la Organization ID."
+    let p = T.aviso(pedido)
+    revisa(p?.accion == "Copia «App ID»" && p?.mas.contains("No es la Organization ID") == true && p?.mas.contains("Listo, sigue") == true, "un pedido específico: la acción corta y, al abrirla, dónde está y qué no tocar")
+    revisa(p?.clave.contains("Organization") == false, "el detalle no cambia qué aviso es")
     revisa(T.Que.boton.conListo, "sigue solo o con «Listo, sigue»")
     var c = b; c.boton = "Eliminar · Luz"; revisa(T.aviso(c)?.clave != a?.clave, "otro botón es otro aviso")
     b.boton = ""; revisa(T.aviso(b)?.frase == "Navegador · Toca tú el botón en airbnb.com", "sin saber cuál, dice el sitio")

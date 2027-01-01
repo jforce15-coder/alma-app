@@ -5,6 +5,8 @@ import Foundation
 /// (PrestamoReglas). Palabras en minúscula, sin acentos y separadas por un espacio; cada renglón se une con «|».
 /// Los casos de los dos lados están en Pruebas/Manos/delicado.json: los corren Pruebas/NavegadorIsla (Swift) y
 /// Pruebas/Manos/pagina.mjs (Chromium).
+/// `accion`, `campo` y las rutas de EntrarReglas.entradaRE son las mismas del Hub (pideclaro.js y sesiones.js): .github/listas-del-hub.py
+/// guarda su huella. Si cambias una, cambia la del Hub y la huella en los dos.
 enum DelicadoReglas {
     /// En un botón, en un enlace y en una dirección.
     static let accion = #"""
@@ -19,6 +21,16 @@ transferir|transfiere|transfer|reembolsar|reembolso|refund|withdraw|donar|donate
 unsubscribe|unsuscribe|desuscribir\w*|desuscribe|dar(?:me|se|te)? de baja
 desactivar\w*|desactiva|deactivate|disable|desativar
 aceptar|acepta|accept|approve|aprobar|aprueba|autorizar|authorize|rechazar|rechaza|reject|decline
+(?:connect|link|conectar?|conecta|vincular?|vincule) (?:(?:la|el|tu|mi|your|my|a|the|un|una|with|con) ){0,2}(?:crypto )?(?:wallets?|billeteras?|monederos?|metamask|walletconnect)
+sign (?:(?:the|this|a|in with) )?(?:messages?|transactions?|requests?|typed data)|signature request|firma (?:(?:el|la|este|esta|un|una) )?(?:mensaje|transaccion)
+(?:vincular?|vincule|link|pair|emparejar?|enlazar?|asociar?|conectar?|connect|registrar?|register|add|agregar?|anadir|anade|trust) (?:(?:la|el|un|una|tu|mi|your|my|a|an|this|the|new|este|otro|another|nuevo) ){0,3}(?:dispositivos?|devices?)
+(?:instalar?|instale|install) (?:(?:la|el|un|una|tu|mi|your|my|a|the|this|este|new|nuevo|config\w*|mdm|de) ){0,3}(?:perfil|perfiles|profiles?|certificados?|certificates?)
+"""#
+    /// Un campo que solo llena Juan, por su nombre (`sensible` en ManosAlma.script): claves, tokens y códigos.
+    static let campo = #"""
+claves?|tokens?
+nips?|e ?pin|cvv ?2?|cvc ?2?|clave (?:dinamica|digital|bancaria|unica|temporal|telefonica|del banco|de la tarjeta)|token (?:digital|dinamico|bancario|movil|fisico|del? (?:mi |tu )?banco)|(?:bank|banking|hardware|soft|digital) token
+codigos? (?:(?:de|del|para|la|el|tu|su) ){0,3}(?:activ|vincul|autori[zc]|emparej|enla[zc]|asoci|conect|conex)\w*|(?:activation|activate|linking|link|pairing|pair|authori[sz]\w+|device|user|enrol?lment) (?:codes?|pins?)|codes? (?:to|for) (?:activat|link|pair|authori|verif|confirm|sign|log)\w*
 """#
     /// Lo que contesta que sí, sin decir a qué: cuenta si la pregunta de al lado es delicada.
     static let responde = #"""
@@ -50,7 +62,7 @@ checkout|/pay\b|/pago\b|payment|purchase|/delete|/remove|/borrar|/eliminar|unsub
     static func patron(_ s: String) -> String { s.split(separator: "\n").joined(separator: "|") }
     /// Lo que va antes de las manos, en el mismo mundo: la lista, sin copiarla.
     static var js: String {
-        let d = ["accion": patron(accion), "responde": patron(responde), "ruta": patron(ruta), "lectura": patron(lectura), "busca": patron(busca), "siempre": patron(siempre), "letras": letras, "ocultas": ocultas]
+        let d = ["accion": patron(accion), "campo": patron(campo), "responde": patron(responde), "ruta": patron(ruta), "lectura": patron(lectura), "busca": patron(busca), "siempre": patron(siempre), "letras": letras, "ocultas": ocultas]
         let j = (try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         return "\n;var DELICADO = " + j + ";\n"
     }

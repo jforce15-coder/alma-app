@@ -65,7 +65,8 @@ final class TeToca: ObservableObject {
                                        compra: TeTocaReglas.compra(d["compra"] as? [String: Any]).linea,
                                        conTarjeta: TeTocaReglas.compra(d["compra"] as? [String: Any]).tarjeta,
                                        puesta: ((d["pausa"] as? [String: Any])?["puesta"] as? Bool) == true,
-                                       medias: ((d["pausa"] as? [String: Any])?["medias"] as? Bool) == true)
+                                       medias: ((d["pausa"] as? [String: Any])?["medias"] as? Bool) == true,
+                                       explica: (d["pausa"] as? [String: Any])?["detalle"] as? String ?? "")
         }
     }
 
@@ -349,6 +350,8 @@ final class RaizTeToca: UIViewController {
 struct CapaTeToca: View {
     @ObservedObject private var t = TeToca.shared
     @ObservedObject private var agentes = SesionesAgentes.shared
+    /// La instrucción de arriba, abierta entera.
+    @State private var leyendo = false
     /// La letra sobre el fondo de Alma (TemaReglas.tintaSobre): «Te toca a ti» en coral de letra, nunca coral sobre claro.
     private var tinta: Tema.Tintas { Tema.tintas(sobre: TemaReglas.fondo) }
 
@@ -408,6 +411,10 @@ struct CapaTeToca: View {
     // solo, también en un marco de otro dominio. Antes la página se encogía a una franja con cada cambio de teclado.
     private func completa(_ rol: SesionesReglas.Rol, _ tab: PestanaAgente) -> some View {
         let a = t.aviso?.rol == rol.rawValue ? t.aviso : nil
+        let llevando: String? = agentes.llevando[rol]   // «Listo, ya entraste. Te llevo»
+        let mas: String = llevando == nil ? a?.mas ?? "" : ""
+        let frase: String = llevando ?? (mas.isEmpty ? rol.nombre : a?.accion ?? rol.nombre)
+        let texto = InstruccionReglas.de(frase, detalle: mas)
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button { t.salir() } label: {
@@ -416,21 +423,18 @@ struct CapaTeToca: View {
                 }
                 .accessibilityLabel("Cerrar la pestaña")
                 ChispaCuatro(rol: rol, lado: 18)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(a?.que.privada == true ? a?.accion ?? rol.nombre : rol.nombre)
-                        .font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(tinta.principal).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(a?.que.privada == true ? "Los agentes no miran" : SesionesReglas.sitio(tab.direccion))
-                        .font(Tema.letra(TemaReglas.nota)).foregroundStyle(tinta.suave).lineLimit(1)
-                }
+                // Lo que le toca, completo con un toque sobre la misma página (InstruccionReglas): nunca cortado sin salida.
+                InstruccionLos4(texto: texto, nota: llevando == nil && a?.que.privada == true ? "Los agentes no miran" : SesionesReglas.sitio(tab.direccion),
+                                tinta: tinta.principal, suave: tinta.suave, abierta: $leyendo, aparte: true)
                 Spacer(minLength: 4)
-                if a?.conListo ?? true {
+                if llevando == nil, a?.conListo ?? true {
                     Button { t.listoSigue() } label: { Text("Listo, sigue").font(.system(size: 15, weight: .semibold)).fixedSize() }
                         .buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral))).buttonBorderShape(.capsule)
                         .frame(minHeight: 44)
                 }
             }
-            .padding(.leading, 6).padding(.trailing, 12).frame(height: 56)
-            if let a, !a.que.privada {
+            .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 6).frame(minHeight: 56)
+            if let a, a.mas.isEmpty, llevando == nil {
                 Text(a.ayuda).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(tinta.principal)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
             }
@@ -439,6 +443,16 @@ struct CapaTeToca: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
             }
             PestanaViva(tab: tab, lugar: .aviso).ignoresSafeArea(.container, edges: .bottom)
+                .overlay(alignment: .top) {   // encima de la página: abrirla no la encoge ni la mueve
+                    if leyendo, texto.seAbre {
+                        InstruccionCompleta(texto: texto, tinta: tinta.principal)
+                            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
+                            .background(Color.almaFondo).shadow(color: .black.opacity(0.12), radius: 10, y: 6)
+                            .contentShape(Rectangle()).onTapGesture { leyendo = false }
+                            .accessibilityHidden(true)   // la frase de arriba ya lo dice todo
+                    }
+                }
+                .onChange(of: texto) { _, _ in leyendo = false }
             if a?.que == .permiso {
                 PermisoBotones(si: { t.permiso(si: true) }, no: { t.permiso(si: false) }).padding(12)
             } else if a?.que == .pago, a?.tarjeta == true {

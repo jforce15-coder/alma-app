@@ -101,18 +101,25 @@ struct AvisoTeToca: View {
     var motivo: NavegadorReglas.Motivo?
     /// Un botón que toca Juan con su dedo en la pestaña prestada: «Eliminar · Ana».
     var boton = ""
+    /// Dónde está, cómo es y qué no tocar (el pedido específico del Hub).
+    var explica = ""
+    @State private var abierta = false
     let listo: () -> Void
     /// El coral lleno no lleva letra: el aviso va en su coral de letra (Hub --color-attention-text) y la letra sale de
     /// tintaSobre. Antes, letra blanca sobre coral (2,7:1).
     private var fondo: UInt32 { TemaReglas.rellenoConLetra(TemaReglas.coral) }
+    /// Se lee entera con un toque, ahí mismo: abrirla no sale de la página ni pierde el ingreso (InstruccionReglas).
+    private var texto: InstruccionReglas.Texto {
+        if let m = motivo { return InstruccionReglas.de(m.aviso, detalle: m == .clave || m == .codigo ? "Escríbelo tú: los agentes no miran. Si no ves dónde, se señala el campo por un momento." : "") }
+        return InstruccionReglas.de(explica.isEmpty ? "Te toca a ti: " + boton : boton, detalle: explica + (explica.isEmpty ? "" : " ") + "Lo haces tú: los agentes no lo tocan. Al terminar, toca «Listo».")
+    }
     var body: some View {
         AvisoTema(fondo: fondo) { t in
             HStack(spacing: 10) {
                 Image(systemName: motivo == nil ? "hand.tap.fill" : motivo == .captcha ? "hand.raised.fill" : "lock.fill")
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(t.principal)
                     .frame(width: 30, height: 30).background(Circle().fill(t.principal.opacity(0.22)))
-                Text(motivo?.aviso ?? "Te toca a ti: " + boton).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                InstruccionLos4(texto: texto, tinta: t.principal, suave: t.principal, abierta: $abierta)
                 Spacer(minLength: 4)
                 if motivo != .captcha && motivo != .llave {   // la llave sigue al cerrar su cuadro (Hub, Decisión 104)
                     Button(action: listo) {
@@ -128,6 +135,8 @@ struct AvisoTeToca: View {
         .frame(maxWidth: 380)
         .padding(.horizontal, 12)
         .transition(.move(edge: .top).combined(with: .opacity))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+        .onChange(of: boton) { _, _ in abierta = false }
+        .onChange(of: motivo) { _, _ in abierta = false }
     }
 }

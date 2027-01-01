@@ -314,6 +314,7 @@ jobs:
         run: |
           grep -q 'enum Direcciones' Alma/DireccionReglas.swift
           python3 -I .github/direcciones-limpias.py
+          python3 -I .github/listas-del-hub.py
           xcrun swiftc Alma/DireccionReglas.swift Alma/LlavesReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
           /tmp/direcciones
 
@@ -1612,7 +1613,7 @@ jobs:
       - name: Probar Los 4 te ayudan al navegar
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/Los4SenalanReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan
+          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/Los4SenalanReglas.swift Alma/Los4EntradaReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan
           /tmp/los4senalan
           grep -q 'Los4SenalanCapa(ap: AlmaEnIslaReglas.siempre(' Alma/ContentView.swift && grep -q 'Los4SenalanReglas.presencia(' Alma/ContentView.swift && grep -q 'Los4Senalan.shared.llego(nav)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Los 4 te ayudan van en el navegador: la capa Los4SenalanCapa (solo si Los4SenalanReglas.presencia lo deja) y Los4Senalan.shared.llego(nav) al terminar de cargar"; exit 1; }
           grep -q 'onChange(of: presenciaLos4, initial: true) { _, p in Los4Senalan.shared.cambia(p, nav) }' Alma/ContentView.swift && grep -q 'if presenciaLos4 != .nadie {' Alma/ContentView.swift && grep -q 'privada: nav.privada?.rawValue)' Alma/ContentView.swift && grep -q 'solo: presenciaLos4 != .fila)' Alma/ContentView.swift && grep -q 'modifier(MideAvisoTeToca())' Alma/ContentView.swift && grep -q 'allowsHitTesting(!solo)' Alma/Los4Senalan.swift && grep -q 'R.seDice(m, self.presencia' Alma/Los4Senalan.swift && grep -q 'presencia == .fila ? R.sondeo : R.sondeoClave' Alma/Los4Senalan.swift && grep -q 'otraPagina(oldValue, direccion) { VideoCompleto.shared.olvidar(); Los4Senalan.shared.calla() }' Alma/Navegador.swift || { echo "::error file=Alma/ContentView.swift::Los 4 te ayudan: con la fila escondida o al cambiar de dirección, callan (Los4Senalan.cambia y calla); con la pausa de privacidad solo sale el Revisor (presencia .solo), debajo del aviso, sin recibir toques ni hablar encima de él"; exit 1; }
@@ -1872,6 +1873,19 @@ jobs:
           grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
           grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
 
+      # La instrucción completa (Juan, 31-dic-2026: «una instrucción que no se lograba terminar de leer porque aparecía cortada. No
+      # podía hacer tap en eso»). Ningún aviso de Los 4 corta un texto sin que un toque lo abra entero ahí mismo.
+      - name: Probar la instrucción completa de Los 4
+        if: env.SUBIR != 'true'
+        run: |
+          # Lo que llega para la guía es texto: se pinta con Text y entra a la página como dato (JSON), nunca como HTML ni como código.
+          grep -q 'GuiaPaginaReglas.deAlma(' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::La guía solo la pone el inicio de Alma: GuiaPaginaReglas.deAlma."; exit 1; }
+          if grep -nE 'innerHTML|loadHTML|LocalizedStringKey|AttributedString|markdown' Alma/GuiaPagina.swift Alma/InstruccionLos4.swift; then echo "::error::La guía y la instrucción son texto simple."; exit 1; fi
+          xcrun swiftc Alma/InstruccionReglas.swift Alma/GuiaPaginaReglas.swift Alma/EntrarReglas.swift Pruebas/Instruccion/main.swift -o /tmp/instruccion
+          /tmp/instruccion
+          [ "$(sed -n '/private func completa(/,/^}/p' Alma/TeToca.swift | grep -c 'InstruccionLos4(')" = 1 ] && [ "$(sed -n '/^struct AvisoTeToca/,/^}/p' Alma/GuiaNavegador.swift | grep -c 'InstruccionLos4(')" = 1 ] && [ "$(sed -n '/^struct AvisoPasos/,/^}/p' Alma/PasosPedido.swift | grep -c 'InstruccionLos4(')" = 1 ] \
+            && ! { sed -n '/private func completa(/,/^}/p' Alma/TeToca.swift; sed -n '/^struct AvisoTeToca/,/^}/p' Alma/GuiaNavegador.swift; sed -n '/^struct AvisoPasos/,/^}/p' Alma/PasosPedido.swift; cat Alma/InstruccionLos4.swift; } | grep -qE 'lineLimit|minimumScaleFactor|truncationMode' \
+            || { echo "::error::Lo que Los 4 le piden a Juan se escribe con InstruccionLos4 (Alma/InstruccionLos4.swift): la frase corta y, de un toque, todo. Sin lineLimit: un texto cortado que no se puede abrir lo obliga a salir de la página."; exit 1; }
       # Entrar sin interrupciones (Juan, 26-dic-2026: la página se reinició dos veces con la contraseña a medio escribir). Mientras
       # le toca a Juan nadie más mueve esa pestaña. Una sola puerta la navega: un load, goBack o reload suelto no pasa de aquí.
       - name: Probar entrar sin interrupciones
@@ -1900,6 +1914,45 @@ jobs:
             || { echo "::error file=Alma/SesionAgente.swift::Si iOS cierra la página, lo decide EntrarReglas.alMorir: sin esa función WebKit la recarga solo y se pierde lo escrito."; exit 1; }
           [ "$(awk '/private func completa\(_ rol/,/^}/' Alma/TeToca.swift | grep -c 'ignoresSafeArea(.keyboard)')" = 1 ] && grep -q 'ignoresSafeArea(.keyboard)' Alma/SesionesVista.swift && grep -q 'arrastre.isEnabled = m == .ventanita' Alma/TeToca.swift \
             || { echo "::error file=Alma/TeToca.swift::El teclado no encoge la página de Juan (ignoresSafeArea(.keyboard)) y el arrastre de la ventanita se apaga con la página grande."; exit 1; }
+
+      # Entrar sin la llave de acceso (Juan, 31-dic-2026): mientras la app no tenga el permiso de navegador, ninguna página de fuera
+      # cree que hay llaves de acceso. Lo decide solo LlaveAccesoReglas.disponibles, por el «https» que el paso «Navegador por
+      # defecto» pone junto con el permiso. La página se prueba con node Pruebas/LlaveAcceso/pagina.mjs (Chromium).
+      - name: Probar entrar sin la llave de acceso
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/LlaveAccesoReglas.swift Pruebas/LlaveAcceso/main.swift -o /tmp/llave-acceso
+          /tmp/llave-acceso
+          grep -A1 'userContentController.removeAllUserScripts()' Alma/Navegador.swift | grep -q 'LlaveAcceso.poner(en: web.configuration.userContentController)' && grep -q 'LlaveAcceso.oir(web)' Alma/Navegador.swift && grep -q 'LlaveAcceso.oir(propia); LlaveAcceso.poner(en: uc)' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/LlaveAcceso.swift::Cada página del Navegador y de Los 4 lleva LlaveAcceso.oir y LlaveAcceso.poner: sin eso ofrece una llave de acceso que aquí no funciona."; exit 1; }
+          [ "$(grep -rn 'PublicKeyCredential' Alma --include=*.swift | grep -v '^Alma/LlaveAccesoReglas.swift:' | wc -l | tr -d ' ')" = 0 ] && [ "$(grep -c 'R.disponibles(' Alma/LlaveAcceso.swift)" = 1 ] \
+            || { echo "::error file=Alma/LlaveAccesoReglas.swift::Si hay llaves de acceso lo decide un solo lugar: LlaveAccesoReglas.disponibles."; exit 1; }
+          P="$(awk '/- name: Navegador por defecto/{s=1;next} s&&/- name:/{exit} s' .github/workflows/testflight.yml)"
+          grep -q 'com.apple.developer.web-browser bool true' <<< "$P" && grep -q 'CFBundleURLSchemes:1 string https' <<< "$P" && ! grep -A12 'CFBundleURLTypes:' project.yml | grep -qE '^ *- https$' \
+            || { echo "::error file=.github/workflows/testflight.yml::El esquema https va solo junto con el permiso com.apple.developer.web-browser: por él sabe la app que ya no debe esconder las llaves de acceso."; exit 1; }
+          python3 -I - <<'PY'
+          import re, sys
+          s = open('Alma/LlaveAcceso.swift', encoding='utf-8').read()
+          a = open('Alma/SesionAgente.swift', encoding='utf-8').read()
+          def tras(t, firma):
+              i = t.find(firma)
+              return t[i:t.find('\n    }\n', i)] if i >= 0 else ''
+          def orden(t, *xs):
+              p = [t.find(x) for x in xs]
+              return -1 not in p and p == sorted(p)
+          ir, busca = tras(s, 'func ir('), tras(s, 'func buscar(')
+          # La decisión es de LlaveAccesoReglas.Pestana, con su prueba; aquí, solo el cable con WebKit, que no puede ser puro.
+          casos = [
+              ('source: R.js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page' in s, 'el script va al empezar cada documento, en todos los marcos y en el mundo de la página'),
+              ('R.jsMarcos, in: nil, in: .defaultClient' in s and 'R.ir(b.dominio), in: b.enMarco ? marco : nil, in: .defaultClient' in busca and s.count('evaluateJavaScript(') == 2, 'lo que la app le pregunta a la página corre en el mundo de la app'),
+              ('R.Marco(principal: marco.isMainFrame, dominio: marco.securityOrigin.host), en: w.url, permiso: permiso)' in s and s.count('.toco()') == s.count('DedoEnPagina {') == 1, 'a Pestana.pide le llega lo que dice iOS, y el toque lo mide DedoEnPagina'),
+              (orden(ir, 'let a = c.pestana.aviso, let marco = c.marco', 'tocoJuan()', 'buscar(w, marco, a, a.donde)') and orden(busca, 'let b = lugares.first, caja(w).pestana.sigue(a) else { return }', 'R.ir(b.dominio)', 'lugares.dropFirst()', 'self?.deja(w, queda, a)', 'self?.buscar(w, marco, a, faltan)') and 'pestana.deja(t, de: a)' in s, '«Ir a la contraseña» cuenta como toque de Juan, busca en el orden de Aviso.donde y cambia solo el aviso que se tocó'),
+              ('else { llaveDe = web }' in a and 'llaveDe = nil' in (re.search(r'func empezoPagina\(\) \{.*', a) or [''])[0] and orden(a, 'if self.llaveDe === self.web { self.pidio(.llaveAcceso) }', 'SesionesReglas.conPedidos(r, self.pedidos'), 'lo que la página pidió entre dos pasos lo dice el paso siguiente, si sigue en ella'),
+          ]
+          mal = [t for ok, t in casos if not ok]
+          for t in mal: print('::error file=Alma/LlaveAcceso.swift::' + t)
+          sys.exit(1 if mal else 0)
+          PY
 
       # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
       # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al

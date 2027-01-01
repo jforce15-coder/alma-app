@@ -326,6 +326,74 @@ final class ManosAlma {
   /* Ver un pedido, una factura o un recibo solo lee (Juan, 7-dic-2026: PedidosYa «order-details» salía con ⚠ y Alma no tocaba los pedidos). */
   var LEER_URL = /(order-?details?|orders?-?history|my-?orders|mis-?pedidos|\/orders?\/?(\?|#|$)|\/orders?\/\d+\/?(\?|#|$)|invoice|factura|receipt|recibo)/i;
   var SENSIBLE = /(card|tarjeta|cvv|cvc|csc|cc-?num|cc-?exp|security.?code|c[oó]digo de seguridad|contraseña|password|passwd|\bclave\b|\bpin\b|iban|routing|one.?time|\botp\b|2fa|verification.?code|c[oó]digo de verificaci[oó]n|passcode)/i;
+  /* Un código que llega o que recupera, y las palabras de una billetera (las del pedido del Hub: PIDE_CODIGO_ en pideclaro.js). Sobre voces(). */
+  var DE_UNA_VEZ = new RegExp('\\b(?:' + [
+    'otc|otp\\w*|totp|2fa|mfa|two ?(?:factor|step)|2 ?step|(?:dos|doble|segundo) (?:factor|factores|pasos)|autenticador|authenticator|one ?time|(?:un )?solo uso|uso unico|single use',
+    'codigos? (?:(?:de|del|por|para|en|el|la|tu|su|un|que|te|se|me) ){0,3}(?:verific\\w*|segur\\w*|acces\\w*|confirm\\w*|autentic\\w*|recuper\\w*|respaldo|entra\\w*|ingres\\w*|inici\\w*|unico|temporal|whatsapp|correo|email|telefono|celular|dispositivo|lleg\\w*|envi\\w*|mand\\w*|recib\\w*|[4-9]|cuatro|seis|ocho)',
+    '(?:verification|verify|security|log ?in|sign ?in|access|authentication|auth|confirmation|recovery|backup|reset|temporary|device|text(?:ed)?|emailed|sms) (?:codes?|pins?)|(?:recovery|backup|reset) keys?|(?:llaves?|claves?) de (?:recuperacion|respaldo)|magic link|enlace magico',
+    '(?:[4-9]|cuatro|seis|ocho|four|six|eight) (?:digitos?|cifras?|numeros|digits?)',
+    '(?:seed|recovery|secret|backup|mnemonic|wallet) (?:phrases?|words?)|mnemonics?|mnemonic[oa]s?|passphrases?|semillas?|seeds?|frases? (?:de |tu )?(?:semilla|secreta|recuperacion|respaldo|seguridad|billetera)|palabras? (?:de )?(?:recuperacion|secretas?|respaldo|semilla|seguridad)|(?:12|24|doce|veinticuatro|twelve) (?:palabras|words)|private ?keys?|(?:claves?|llaves?) privadas?'
+  ].join('|') + ')\\b');
+  /* «Código» a secas, en un campo de un renglón: es de los de arriba, salvo que algo del campo diga que es de otra cosa. */
+  var CODIGO_SOLO = /\b(?:codigos?|codes?)\b/, POR_SMS = /\b(?:sms|mensaje de texto|text message)\b/, NO_ENTRA = '(?:postal(?:es)?|zip|area|lada|pais|country|ciudad|city|producto|product|articulo|item|barras|bar|reserva|reservacion|booking|reservation|pedido|order|seguimiento|tracking|vuelo|flight|aeropuerto|airport|moneda|currency|idioma|language|referid[oa]s?|referral|cliente|customer|tarifa|fare|rate|tariff|busqueda|search)';
+  var CODIGO_DE_OTRA = new RegExp('\\b(?:postal|zip|postcode|cep|cupon(?:es)?|coupons?|promo\\w*|descuentos?|discounts?|(?:buscar?|search) (?:\\w+ )?(?:codigos?|codes?)|(?:codigos?|codes?) (?:(?:de|del|la|el|tu|su) ){0,2}' + NO_ENTRA + '|' + NO_ENTRA + ' codes?)\\b');
+  /* Un campo que no dice qué es («000000», «1.», «Digit 1», nada): lo dice el texto de al lado o el de la página. */
+  var SIN_NOMBRE = /^(?:(?:digits?|digitos?|cifras?|inputs?|fields?|campos?|cajas?|box|words?|palabras?|char|character|text|texto|value|valor|id|of|de|escribe|aqui|enter|here|type|ingresa|ingresalo|required|obligatorio|x+|(?:[a-z]{0,2}|word|palabra|input|digit|box|field)\d+)(?: |$))*$/;
+  var FRASE = /\b(?:(?:seed|recovery|secret|backup|mnemonic|wallet) (?:phrases?|words?)|mnemonics?|passphrases?|frases? (?:de |tu )?(?:semilla|secreta|recuperacion|respaldo|seguridad|billetera)|palabras? (?:de )?(?:recuperacion|secretas?|respaldo|semilla)|(?:12|24|doce|veinticuatro|twelve) (?:palabras|words)|private ?keys?|(?:claves?|llaves?) privadas?)\b/;
+  var DE_BILLETERA = /\b(?:wallets?|billeteras?|monederos?|metamask|frases?|phrases?)\b/;
+  var ENVIARON = /\b(?:enviamos|enviado|enviaron|se envio|te envio|mandamos|mandado|te llego|recibiste|recibido|sent|texted|emailed|received)\b.{0,80}\b(?:codigos?|codes?|digitos?|digits?|pin)\b|\b(?:codigos?|codes?|digitos?|digits?|pin)\b.{0,80}\b(?:enviamos|enviado|enviaron|se envio|te envio|mandamos|mandado|te llego|recibiste|recibido|sent|texted|emailed|received)\b/;
+  var PIDE_CODIGO = /\b(?:ingresa|ingrese|introduce|introduzca|escribe|escriba|pon|digita|teclea|enter|type|input)\b.{0,30}\b(?:codigos?|codes?)\b/;
+  /* Los textos alrededor de un campo, del más cercano al más amplio (hasta 900 letras), sin los códigos que son de otra cosa. */
+  function alrededor(e) {
+    var v = [], otra = new RegExp('(?:\\b(?:codigos?|codes?) (?:del? )?)?' + CODIGO_DE_OTRA.source + '(?: codes?\\b)?', 'g');
+    for (var x = e.parentElement, i = 0; x && i < 8; x = x.parentElement, i++) { var t = x.innerText || ''; if (t.length > 900) break; t = voces(t).replace(otra, ' '); if (t && v[v.length - 1] !== t) v.push(t); }
+    return v;
+  }
+  /* Lo que dice su propio pedazo de la página: donde él es el único campo. */
+  function deAlLado(e) {
+    for (var x = e.parentElement, i = 0; x && i < 3 && x.querySelectorAll(CAMPOS).length === 1; x = x.parentElement, i++) { var t = voces(x.innerText || ''); if (t) return t; }
+    return '';
+  }
+  /* Lo que se lee como nombre de un campo que no es <input> (un cuadro hecho con contenteditable o un <textarea>). */
+  function nombreCuadro(e) {
+    var d = (e.getAttribute('aria-labelledby') || '').split(/\s+/).map(function (i) { var x = i && document.getElementById(i); return x ? x.textContent : ''; }).join(' ');
+    return voces(e.getAttribute('aria-label') || limpio(d) || e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder') || e.getAttribute('placeholder') || (e.labels && e.labels[0] && sinControl(e.labels[0], e)) || '');
+  }
+  /* Uno de esos es una casilla si se llama solo con un número («1.», «Digit 1», «000000») o si hay cuatro o más juntos sin nombre.
+     El cuadro donde se escribe en un chat es uno solo: no lo es. */
+  var DE_NUMERO = /^(?:(?:digit|digito|cifra|word|palabra|box|casilla) )?\d+(?: (?:of|de) \d+)?$/, CUADROS = 'textarea,[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]';
+  function esCasilla(e) {
+    var n = nombreCuadro(e); if (DE_NUMERO.test(n)) return true; if (n) return false;
+    if (DE_NUMERO.test(deAlLado(e))) return true;
+    for (var x = e.parentElement, i = 0; x && i < 4; x = x.parentElement, i++) if (Array.prototype.filter.call(x.querySelectorAll(CUADROS), function (c) { return !nombreCuadro(c); }).length >= 4) return true;
+    return false;
+  }
+  function deRenglon(e) {
+    if (e.tagName !== 'INPUT') return (e.tagName === 'TEXTAREA' || e.isContentEditable) && esCasilla(e);
+    return !/^(submit|button|image|reset|checkbox|radio|file|email|range|color|date)$/.test((e.type || '').toLowerCase());
+  }
+  function pistaCorta(e) { return e.tagName !== 'INPUT' ? nombreCuadro(e) : voces([e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ')); }
+  function numerado(e, v) { return SIN_NOMBRE.test(v) && (/\d/.test(v) || /^(?:palabra |word )?\d{1,2}$/.test(deAlLado(e))); }
+  var cajas = null;   /* lo que dice la página entera, una vez por orden */
+  function deFrase(e, v) {
+    if (!SIN_NOMBRE.test(v)) return false;
+    if (!cajas) {
+      var t = voces(document.title + ' ' + (document.body ? document.body.innerText || '' : '').slice(0, 20000)); cajas = { frase: FRASE.test(t), n: 0 };
+      if (cajas.frase || DE_BILLETERA.test(t)) cajas.n = Array.prototype.filter.call(document.querySelectorAll(CAMPOS), function (x) { var p = pistaCorta(x); return deRenglon(x) && visible(x) && SIN_NOMBRE.test(p) && (/\d/.test(p) || /^(?:(?:palabra |word )?\d{1,2})?$/.test(deAlLado(x))); }).length;
+    }
+    return cajas.n >= 12 || (cajas.frase && numerado(e, v));
+  }
+  function deUnaVez(e, v) {
+    if (DE_UNA_VEZ.test(v)) return true;
+    var w = e.tagName === 'INPUT' ? v : pistaCorta(e);
+    if (SIN_NOMBRE.test(w) && deRenglon(e)) {
+      if (deFrase(e, w)) return true;
+      var l = deAlLado(e);
+      if (!DOMICILIO.test(l) && ((l.length <= 30 && CODIGO_SOLO.test(l) && !CODIGO_DE_OTRA.test(l)) || alrededor(e).some(function (t) { return ENVIARON.test(t) || PIDE_CODIGO.test(t); }))) return true;
+    }
+    if (e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.tagName === 'BUTTON' || /^(submit|button|image|reset|checkbox|radio|file)$/.test((e.type || '').toLowerCase())) return false;
+    return (CODIGO_SOLO.test(v) && !CODIGO_DE_OTRA.test(v)) || (POR_SMS.test(v) && !/\b(?:telefono|celular|movil|phone|mobile)\b/.test(v));
+  }
   /* Lo que guarda o cambia algo de una cuenta (es, en, pt, fr; sin acentos): pide el sí aunque no haya ningún campo cerca. */
   var GUARDA = /\b(guardar|guarda|guarde|save|salvar|salve|salva|gravar|enregistrer|enregistrez|sauvegarder|confirmar|confirma|confirme|confirm|confirmer|confirmez|valider|validez)\b/;
   var CAMBIA = new RegExp('\\b(' + [
@@ -336,6 +404,9 @@ final class ManosAlma {
     'continuar|continua|continue|continuer|continuez|quitar|quita|quite|remove|remover|retirar|retirer|supprimer|supprimez|excluir',
     'desactivar|desactiva|desactive|deactivate|disable|turn off|desativar|desative|desactiver|desactivez|activar|activa|activate|enable|turn on|ativar|ative|activer|activez',
     'vincular|vincula|vincule|desvincular|unlink|link (?:my|your|this|account|phone|number|device)|lier|associer|associar|dissocier',
+    'sign(?![- ]?(?:in|up|on|out|off)\\b)|firmar|firma|firme|assinar|assine|signer|signez',
+    'grant|(?:dar|da|give) (?:el |un |tu |full )?(?:acceso|permisos?|access|permissions?)|conceder|concede|otorgar|otorga|connect to|conectar(?:me|se)? a|metamask|walletconnect|coinbase wallet|trust wallet|(?:connect|conectar?)(?: (?:with|con|your|tu|my|mi|the|la))* (?:[a-z]+ )?(?:phantom|coinbase|trust|ledger|trezor|rabby|rainbow|solflare|backpack|okx|binance|exodus|keplr|argent|zerion|uniswap|safepal|wallet|billetera)',
+    '(?:sign|log)[- ]?in (?:with|using) (?:your )?(?:ethereum|solana|bitcoin|polygon|crypto|wallet|phantom|coinbase|metamask)|(?:inici\\w* sesion|entrar|entra|ingresar|ingresa|acceder|accede|continuar|continua|continue) (?:with|con) (?:tu |your )?(?:ethereum|solana|bitcoin|polygon|crypto|wallet|billetera|phantom|coinbase|metamask)',
     'autorizar|autoriza|autorice|autorize|authorize|authorise|allow|autoriser|autorisez|permitir|permite',
     'registrar|registrarse|registra|registre|registrate|register|sign up|registar|inscrire|inscrivez|reemplazar|reemplaza|reemplace|replace|substituir|substitua|remplacer|remplacez',
     'crear|crea|cree|create|criar|crie|creer|creez|grabar|graba|grabe|record|subir|sube|suba|upload|carregar|carregue|enviar arquivo|televerser|televersez',
@@ -425,7 +496,8 @@ final class ManosAlma {
     if (/one-time-code/.test(ac)) return 'es un código de verificación';
     if (typeof window.__almaCampoTarjeta === 'function' && window.__almaCampoTarjeta(e)) return 'es un dato de tarjeta o una contraseña';
     var pista = [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ');
-    if (SENSIBLE.test(pista)) return 'parece un dato de tarjeta o una contraseña';
+    var dicho = voces(pista);
+    if (SENSIBLE.test(pista) || CAMPO.test(dicho) || deUnaVez(e, dicho)) return 'parece un dato de tarjeta o una contraseña';
     return '';
   }
   /* Campos personales tapados: de un teléfono o un correo ya escrito sale que hay uno (y las 2 últimas cifras del teléfono).
@@ -658,7 +730,7 @@ final class ManosAlma {
     return !SIN_VOZ.test(llano(t.filter(Boolean).join(' \n ')));
   }
   /* Lo delicado: una sola lista (DelicadoReglas), para el texto del botón y para la dirección de un enlace. */
-  var ACCION = new RegExp('\\b(?:' + DELICADO.accion + ')\\b'), RUTA = new RegExp('\\b(?:' + DELICADO.accion + '|' + DELICADO.ruta + ')\\b'), LECTURA = new RegExp(DELICADO.lectura), BUSCA = new RegExp(DELICADO.busca), SIEMPRE = new RegExp(DELICADO.siempre, 'i'), OCULTAS = new RegExp(DELICADO.ocultas, 'g');
+  var ACCION = new RegExp('\\b(?:' + DELICADO.accion + ')\\b'), RUTA = new RegExp('\\b(?:' + DELICADO.accion + '|' + DELICADO.ruta + ')\\b'), CAMPO = new RegExp('\\b(?:' + DELICADO.campo + ')\\b'), LECTURA = new RegExp(DELICADO.lectura), BUSCA = new RegExp(DELICADO.busca), SIEMPRE = new RegExp(DELICADO.siempre, 'i'), OCULTAS = new RegExp(DELICADO.ocultas, 'g');
   /* Un texto como se ve: sin letras ocultas y con las de otro alfabeto cambiadas por las nuestras. */
   var PARES = {}; Array.from(DELICADO.letras).forEach(function (c, i, l) { if (!(i % 2)) PARES[c] = l[i + 1]; });
   function claro(s) {
@@ -1634,7 +1706,7 @@ final class ManosAlma {
   }
 
   window.__almaManos = function (cmd, a) {
-    a = a || {}; tapas = null; tocados = null;
+    a = a || {}; tapas = null; tocados = null; cajas = null;
     libre = a.libre === true;
     agente = a.agente === true; prestada = a.prestada === true;
     try {

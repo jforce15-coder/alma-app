@@ -107,6 +107,14 @@ enum EnfoqueReglas {
     static var preparar: String { "window.__almaEnfoque && window.__almaEnfoque.preparar({ estilo: '" + estiloFabrica + "' }); 0" }
     static var verDeLejos: String { "window.__almaEnfoque && window.__almaEnfoque.preparar({ estilo: '" + estiloFabrica + "', soloVer: true }); 0" }
     static let soltar = "window.__almaEnfoque && window.__almaEnfoque.soltar(); 0"
+    /// Señala en la página lo que se le pide a Juan, por su nombre tal como sale ahí («App ID»): un momento, sin zoom, sin
+    /// esconder nada, sin poner el cursor y sin tocarlo. Si no hay uno solo que se llame así, no se señala nada.
+    static func senalar(_ nombre: String) -> String {
+        let t = (try? JSONSerialization.data(withJSONObject: [nombre])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        return "window.__almaEnfoque && window.__almaEnfoque.pedir({ texto: " + t + "[0], soloVer: true, soloMarca: true }).ok ? 1 : 0"
+    }
+    /// Cuánto se queda señalado.
+    static let senalaDura = 6.0
     static func js(_ m: Modo) -> String { m == .preparar ? preparar : m == .verDeLejos ? verDeLejos : soltar }
 
     /// «Toca «Eliminar foto» en airbnb.com»: cuando el agente necesita que Juan presione un botón (pedir en el JS).
@@ -435,8 +443,8 @@ enum EnfoqueReglas {
   }
 
   /* Prepara la pantalla para Juan: zoom al área, lo demás atenuado y el primer campo listo. opciones: { estilo: 'atenuar' |
-     'esconder', soloVer: true (la tarjeta del mosaico: solo el zoom y el velo, sin tocar nada ni poner el cursor) }. Si es
-     la página de entrar y todavía no hay formulario, toca UNA vez el botón «Iniciar sesión» (nunca el final de un
+     'esconder', soloVer: true (la tarjeta del mosaico: solo el zoom y el velo, sin tocar nada ni poner el cursor), soloMarca:
+     true (un momento, señalando: ni zoom ni esconder nada) }. Si es la página de entrar y todavía no hay formulario, toca UNA vez el botón «Iniciar sesión» (nunca el final de un
      formulario) y vuelve a mirar. */
   function preparar(op) {
     op = op || {};
@@ -453,15 +461,35 @@ enum EnfoqueReglas {
       }
     }
     soltar(true);
-    objetivo = d.motivo ? buscarObjetivo(d) : grupo(pedido.el);
-    d.escondidos = esconderEstorbos(objetivo);
+    objetivo = d.motivo && !(op.soloMarca && pedido) ? buscarObjetivo(d) : grupo(pedido.el);
+    d.escondidos = op.soloMarca ? 0 : esconderEstorbos(objetivo);
     if (objetivo) {
+      if (op.soloMarca) { try { objetivo.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {} }
       velo();
-      d.zoom = acercar(objetivo);
+      d.zoom = op.soloMarca ? 1 : acercar(objetivo);
       if (!op.soloVer && d.motivo && d.motivo !== 'pago' && d.motivo !== 'acceso') d.campo = listo(objetivo);
     } else { quitarVelo(); alejar(); }
     d.listo = !!objetivo;
     return d;
+  }
+  /* Lo que se pide por su nombre (Juan, 31-dic-2026: le circuló «¿olvidaste tu contraseña?» en vez de la contraseña): el botón que
+     se llama igual; si nombran la contraseña o el usuario, ese campo; si no, el rótulo que dice eso y es uno solo («App ID»). Un
+     botón que apenas lo contiene, solo si no es recuperar, crear cuenta, ayuda ni entrar con otra red. Si no se sabe cuál es, nada. */
+  var AJENO = /(olvid|forgot|recuper|recover|restablec|reset|crea|create|registr|sign ?up|ayuda|help|problem|\b(con|with|usando|using) |google|facebook|apple|microsoft|passkey|llave de acceso)/i;
+  function cualEs(t) {
+    if (!t) return null;
+    var l = botones(), i, n, mejor = null, dice = function (e) { return nombre(e).toLowerCase(); };
+    for (i = 0; i < l.length; i++) if (dice(l[i]) === t) return l[i];
+    if (/^(tu |la |your )?(contrase[ñn]a|password)$/.test(t)) return campos().filter(esClave)[0] || null;
+    if (/^(tu |el |your )?(usuario|correo( electr[oó]nico)?|e-?mail|username)$/.test(t)) { var u = campos().filter(esUsuario); return u.length === 1 ? u[0] : null; }
+    var r = [], x = document.querySelectorAll('label,legend,dt,dd,th,td,p,span,div,strong,b,h1,h2,h3,h4,h5,h6,li');
+    for (i = 0; i < x.length && i < 6000; i++) {
+      if ((x[i].textContent || '').length > t.length + 40) continue;
+      if (texto(x[i]).toLowerCase().replace(/\s*[:*]$/, '') === t && vis(x[i]) && !nuestro(x[i])) { if (r.length && r[r.length - 1].contains(x[i])) r.pop(); r.push(x[i]); }
+    }
+    if (r.length) return r.length === 1 ? r[0] : null;
+    for (i = 0; i < l.length; i++) { n = dice(l[i]); if (n.indexOf(t) >= 0 && (AJENO.test(t) || !AJENO.test(n)) && (!mejor || n.length < dice(mejor).length)) mejor = l[i]; }
+    return mejor;
   }
   /* El agente necesita que Juan presione un botón: { elemento } o { selector } o { texto } (lo que dice el botón), más las
      opciones de preparar. Nunca lo toca: lo agranda y espera; al tocarlo Juan (o al irse el botón), zoom de vuelta. */
@@ -470,9 +498,7 @@ enum EnfoqueReglas {
     var el = op.elemento && op.elemento.nodeType === 1 ? op.elemento : null;
     if (!el && op.selector) { try { el = document.querySelector(op.selector); } catch (x) {} }
     if (!el && op.texto) {
-      var t = String(op.texto).replace(/\s+/g, ' ').trim().toLowerCase(), l = botones(), mejor = null;
-      for (var i = 0; i < l.length; i++) { var n = nombre(l[i]).toLowerCase(); if (n === t) { el = l[i]; break; } if (t && n.indexOf(t) >= 0 && (!mejor || n.length < nombre(mejor).length)) mejor = l[i]; }
-      el = el || mejor;
+      el = cualEs(String(op.texto).replace(/\s+/g, ' ').trim().toLowerCase());
     }
     if (!el || !vis(el) || nuestro(el)) return { ok: false, error: 'No veo ese botón en la página.' };
     var nom = nombre(el).slice(0, 40) || 'el botón';

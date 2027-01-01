@@ -167,6 +167,30 @@ do {
     revisa(E.alMorir(deJuan: false, aLaVista: false, antes: a(-30), ahora: t0) == .avisar && E.alMorir(deJuan: false, aLaVista: false, antes: a(-200), ahora: t0) == .recargar, "dos veces seguidas: no se insiste")
 }
 
+// Ya entró: lo llevan a la página del encargo (Juan, 31-dic-2026)
+do {
+    let meta = "https://dashboard.ejemplo.com/apps/7/settings/keys"
+    let inicio = E.Ahora(url: "https://dashboard.ejemplo.com/apps", quieta: 5)
+    func con(_ f: (inout E.Ahora) -> Void) -> E.Ahora { var x = inicio; f(&x); return x }
+    revisa(E.trasEntrar(pidio: true, inicio, meta: meta) == .lleva(meta), "tras entrar cae en el inicio del sitio: se le lleva a la página del encargo")
+    revisa(E.trasEntrar(pidio: true, con { $0.url = meta + "/" }, meta: meta) == .suelta, "si el sitio ya lo dejó ahí, no se recarga: el agente sigue")
+    revisa(E.trasEntrar(pidio: true, inicio, meta: nil) == .suelta, "sin una página pedida, el agente sigue desde donde quedó")
+    revisa(E.trasEntrar(pidio: false, inicio, meta: meta) == .espera, "si nunca hubo una entrada, no se mueve nada")
+    for u in ["https://dashboard.ejemplo.com/login", "https://ejemplo.com/two_step_verification/", "https://ejemplo.com/es/verificación", "https://ejemplo.com/checkpoint/1", "https://accounts.ejemplo.com/v3", "https://ejemplo.com/#/login", "https://ejemplo.com/v3/signin/challenge/dp", "https://ejemplo.com/approve", "https://ejemplo.com/device", "https://ejemplo.com/device/code", "https://ejemplo.com/authorize", "https://ejemplo.com/oauth2/authorize"] {
+        revisa(E.trasEntrar(pidio: true, con { $0.url = u }, meta: meta) == .espera, "con la verificación pendiente se espera: \(u)")
+    }
+    revisa(E.trasEntrar(pidio: true, con { $0.delicada = true }, meta: meta, dijo: true) == .espera, "si la página todavía pide algo privado, no se mueve ni con «Listo»")
+    revisa(E.trasEntrar(pidio: true, con { $0.teclado = true }, meta: meta, dijo: true) == .espera, "con Juan escribiendo, nunca")
+    revisa(E.trasEntrar(pidio: true, con { $0.ocupada = true }, meta: meta) == .espera, "con un paso o una tarjeta de por medio, tampoco")
+    revisa(E.trasEntrar(pidio: true, con { $0.quieta = 2 }, meta: meta) == .espera && E.trasEntrar(pidio: true, con { $0.cargando = true }, meta: meta) == .espera, "la página nueva tiene un momento para pedir el código")
+    revisa(E.trasEntrar(pidio: true, con { $0.toco = 3 }, meta: meta) == .espera && E.trasEntrar(pidio: true, con { $0.toco = 9 }, meta: meta) == .lleva(meta), "si acaba de tocarla, se le espera")
+    revisa(E.trasEntrar(pidio: true, con { $0.quieta = 0; $0.toco = 0 }, meta: meta, dijo: true) == .lleva(meta), "con «Listo, sigue» no se espera más")
+    revisa(E.trasEntrar(pidio: true, inicio, meta: "https://otra.com/x") == .suelta && E.trasEntrar(pidio: true, inicio, meta: "https://ejemplo.com/login") == .suelta, "a otro sitio o de vuelta a la entrada, no se le lleva")
+    revisa(E.familia(meta) == "ejemplo.com" && E.familia("https://app.ejemplo.com.gt/x") == "ejemplo.com.gt" && E.familia("http://ejemplo.com") == "" && E.familia("https://ejemplo.com") == "ejemplo.com", "el sitio, sin su subdominio")
+    revisa(["devices", "device-list", "approved", "authorized-apps", "authors"].allSatisfy { !E.pareceEntrada("https://ejemplo.com/" + $0) }, "la lista de aparatos o de apps no es la entrada")
+    revisa(!E.pareceEntrada("https://ejemplo.com/author/ana") && !E.pareceEntrada("https://ejemplo.com/inicio?next=/login") && E.pareceEntrada("x"), "parecida no es: «author» o lo de después de «?»")
+}
+
 // El formulario en un marco de otro dominio
 do {
     revisa(E.deMarco(["id": "123", "entrar": true])?.entrar == true && E.deMarco(["id": "", "entrar": true]) == nil && E.deMarco(["entrar": true]) == nil && E.deMarco("x") == nil, "el aviso de un marco: su número y un sí o no")

@@ -82,6 +82,7 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   for (const t of CASOS.botones_piden) for (const h of ['<button>' + t + '</button>', '<a href="/x">' + t + '</a>', '<a href="#">' + t + '</a>', '<div role="menuitem">' + t + '</div>', '<button aria-label="' + t + '"><i>✓</i></button>']) if (!(await sale('<main>' + h + '</main>')).pide) mal.push(h);
   for (const t of ['Cerrar sesión', 'Cancelar reserva', 'Eliminar']) for (const h of ['<button role="tab">' + t + '</button>', '<div role="option">' + t + '</div>', '<button aria-label="Ver">' + t + '</button>', '<button><span style="font-size:0">ver </span>' + t + '</button>', '<button>1<img alt="' + t + '" width="20" height="20"></button>', '<a href="javascript:void(0)">' + t + '</a>']) if (!(await sale('<main>' + h + '</main>')).pide) mal.push(h);
   for (const h of ['<button role="tab">Reservas</button>', '<div role="option">Madrid</div>', '<div role="dialog" aria-label="Filtros"><input type="checkbox" id="c"><label for="c">Cancelación gratis</label></div>', '<label><input type="checkbox">Acepta mascotas</label>', '<a href="javascript:void(0)">Ver más</a>', '<a href="javascript:cerrarVentana()">Cerrar</a>', '<a href="#fotos">Fotos</a>']) if (!(await sale('<main>' + h + '</main>')).toca) mal.push('de más: ' + h);
+  for (const t of CASOS.botones_de_cuenta) for (const h of ['<button>' + t + '</button>', '<a href="#">' + t + '</a>', '<div role="menuitem">' + t + '</div>', '<button aria-label="' + t + '"><i>✓</i></button>']) if (!(await sale('<main>' + h + '</main>')).pide) mal.push(h);
   for (const t of CASOS.botones_no) for (const h of ['<button>' + t + '</button>', '<a href="/x">' + t + '</a>']) if (!(await sale('<main>' + h + '</main>')).toca) mal.push('de más: ' + h);
   revisa(!mal.length, 'botones y enlaces por su texto ' + mal); mal.length = 0;
   for (const [h, t] of [['<a href="/logout"><span role="button">Mi foto</span></a>'], ['<form method="post" action="/x"><button formaction="/reserva/cancelar">Va</button></form>'], ['<ul><li>Reserva 12 · Ana <button>Cancelar</button></li><li>Reserva 13 · Luz <button>Cancelar</button></li></ul>'],
@@ -89,6 +90,18 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   for (const h of ['<div role="dialog"><h2>Editar reserva</h2><input aria-label="Nota"><button>Cancelar</button><button>Guardar</button></div>', '<h1>Tu reserva</h1><form><button type="button">Cancelar</button><input aria-label="Nota"><button>Guardar</button></form>',
     '<ul><li>Reserva 12 <button>Cancelar</button><input aria-label="Nota"><button>Guardar</button></li></ul>', '<div role="dialog" aria-label="Filtros"><input type="checkbox"><button>Cancelar</button><button>Aplicar</button></div>'.replace('<input type="checkbox">', ''), '<div role="dialog">Reservas <button>Cerrar</button></div>', '<button role="tab">Aceptar</button>']) if (!(await sale(h)).toca) mal.push('de más: ' + h);
   revisa(!mal.length, '«Cancelar» solo pide si lo que lo rodea es una reserva o algo así ' + mal);
+}
+{ // Los campos que solo llena Juan, por su rótulo o por su nombre
+  const como = t => ['<input aria-label="' + t + '">', '<label>' + t + ' <input></label>', '<input name="' + t + '" placeholder="Escribe aquí">'], mal = [];
+  const dice = async h => { const p = await abrir('<main>' + h + '</main>'), r = await manos(p, 'leer'), l = r.elementos; await p.close(); return l ? l.some(x => x.includes('(dato sensible: lo escribe Juan)')) : r.te_toca === true; };   // con un código a la vista, la página entera espera a Juan
+  for (const t of CASOS.campos_de_juan) for (const h of como(t)) if (!(await dice(h))) mal.push(h);
+  for (const t of CASOS.campos_no) for (const h of como(t)) if (await dice(h)) mal.push('de más: ' + h);
+  for (const h of CASOS.paginas_de_juan) if (!(await dice(h))) mal.push(h.slice(0, 120));
+  for (const h of CASOS.paginas_no) if (await dice(h)) mal.push('de más: ' + h.slice(0, 120));
+  if (!(await dice('<input name="otc" aria-label="Code">'))) mal.push('Code con name=otc');
+  if (!(await dice('<textarea aria-label="Secret Recovery Phrase"></textarea>'))) mal.push('la frase en un cuadro grande');
+  for (const h of ['<input name="code" aria-label="Código postal">', '<input name="code" aria-label="Cupón">', '<textarea aria-label="Code"></textarea>', '<textarea aria-label="Mensaje de texto"></textarea>']) if (await dice(h)) mal.push('de más: ' + h);
+  revisa(!mal.length, 'claves, tokens y códigos: ' + CASOS.campos_de_juan.length + ' los escribe Juan y ' + CASOS.campos_no.length + ' no ' + mal);
 }
 { // El sí es de esa fila y de esa carga de la página
   const lista = l => '<script>window.borro=[]</script><ul>' + l.map(x => '<li><b>' + x + '</b> <button onclick="borro.push(this.parentNode.querySelector(\'b\').innerText)">Eliminar</button></li>').join('') + '</ul>';

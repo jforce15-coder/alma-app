@@ -165,5 +165,20 @@ revisa(!S.sondeo.contains(".value,") && !S.sondeo.contains("value:"), "nunca dev
 revisa(S.sondeo.components(separatedBy: "return ").filter { $0.hasPrefix("JSON.stringify(") }.allSatisfy { $0.hasPrefix("JSON.stringify({a:out.slice(0,16),t:conTarjeta});") }, "y si hay un campo de tarjeta (sí o no)")
 revisa(!["enviar", "confirmar", "aceptar", "confirm", "submit"].contains { S.sondeo.contains("|" + $0 + "|") || S.sondeo.contains("|" + $0 + ")") }, "enviar, confirmar y aceptar no son «seguir»")
 
+// 10 · en una página de entrar: un paso a la vez, un momento, y nunca con Juan escribiendo (Los4EntradaReglas)
+typealias N = Los4EntradaReglas
+let entra = { (paso: String, y: Int, cursor: Bool) in "{\"a\":[{\"k\":\"clave\",\"s\":\"\(paso)\",\"x\":16,\"y\":\(y),\"w\":350,\"h\":56}],\"e\":true,\"f\":\(cursor),\"t\":false}" }
+let vu = N.vista(entra("usuario", 120, false)), vc = N.vista(entra("clave", 200, false)), vb = N.vista(entra("entrar", 280, false))
+revisa(vu.es && vu.marca?.entrada == true && vu.marca?.detalle == "usuario" && !vu.cursor && N.vista(entra("clave", 1, true)).cursor, "lee el paso, su recuadro y si hay un cursor")
+revisa(!N.vista(nil).es && !N.vista("{}").es && N.vista("{\"a\":[],\"e\":true}").marca == nil && N.vista(entra("olvidaste", 1, false)).marca == nil, "lo que no es un paso de entrar no se señala")
+revisa(N.toca(vu, escribe: false, ya: [], pedido: false) == vu.marca && N.toca(vu, escribe: false, ya: ["usuario"], pedido: false) == nil && N.toca(vu, escribe: false, ya: ["usuario"], pedido: true) != nil, "cada paso, una vez por página; si toca la fila, otra vez")
+revisa(N.toca(vc, escribe: false, ya: ["usuario"], pedido: false)?.detalle == "clave" && N.toca(vb, escribe: false, ya: ["usuario", "clave"], pedido: false)?.detalle == "entrar", "después del usuario, la contraseña; después, el botón")
+revisa(N.toca(vu, escribe: true, ya: [], pedido: true) == nil && N.sigue(vu.marca!, vu, escribe: true) == nil, "en cuanto pone el cursor, se quita")
+revisa(N.sigue(vu.marca!, N.vista(entra("usuario", 480, false)), escribe: false)?.y == 480, "si la página se acomodó, el recuadro va con el campo")
+revisa(N.sigue(vu.marca!, vc, escribe: false) == nil && N.sigue(vu.marca!, N.vista("{\"a\":[],\"e\":true}"), escribe: false) == nil && N.sigue(vu.marca!, N.Vista(), escribe: false) == nil, "si ya lo llenó, no se ve o la página es otra, se quita")
+revisa(S.frase(vu.marca!, sitio: "ejemplo.com") == "Llena aquí tu usuario o correo de ejemplo.com." && S.frase(vc.marca!, sitio: "ejemplo.com") == "Llena aquí tu contraseña de ejemplo.com." && S.frase(vb.marca!, sitio: "ejemplo.com") == "Toca aquí para entrar.", "dice qué va ahí")
+revisa(S.frase(S.Marca(ayuda: .clave, detalle: "clave", x: 0, y: 0, w: 9, h: 9), sitio: "ejemplo.com") == "Contraseña para ejemplo.com. La escribes tú.", "fuera de una página de entrar, la frase de siempre")
+revisa(!N.sondeo.contains("postMessage") && !N.sondeo.contains("fetch(") && !N.sondeo.contains(".value.length") && !N.sondeo.contains(".focus("), "su sondeo no manda nada, no cuenta lo escrito ni mueve el cursor")
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)
