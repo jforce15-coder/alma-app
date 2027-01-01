@@ -40,7 +40,8 @@ struct SaludMasDatos: View {
                     let actual = pos.filter { $0.value <= g.size.height * 0.42 }.max { $0.value < $1.value }?.key ?? "Tu cuerpo hoy"
                     if actual != capitulo { withAnimation(.easeInOut(duration: 0.35)) { capitulo = actual; oscuro = actual == "Descanso" } }
                 }
-                firma(arriba)
+                .modifier(SaludTapa())
+                firma(arriba)   // fuera de la tapa: siempre se puede volver
             }
             .ignoresSafeArea()
         }

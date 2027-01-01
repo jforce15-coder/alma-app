@@ -16,7 +16,7 @@ enum CuerpoPropioReglas {
     static let puntos = 1_000...200_000, estatura = 1.0...2.3, huesos = 57, ladoFoto = 64...4_096
 
     enum Fallo: Error, Equatable {
-        case noEsFigura, muyPesada, rota, masNueva, sinLentes, sinEspacio, noSeGuardo
+        case noEsFigura, muyPesada, rota, masNueva, sinLentes, sinCara, sinEspacio, noSeGuardo
         var texto: String {
             switch self {
             case .noEsFigura: return "Ese archivo no es una figura de Alma."
@@ -24,6 +24,7 @@ enum CuerpoPropioReglas {
             case .rota: return "La figura llegó incompleta o dañada. Pide que te la manden otra vez."
             case .masNueva: return "Esa figura es de una versión más nueva. Actualiza Alma y vuelve a abrirla."
             case .sinLentes: return "A esa figura le faltan sus lentes. Pide que te la manden completa."
+            case .sinCara: return "La foto de esa figura no viene como Alma la espera. Pide que te la manden otra vez."
             case .sinEspacio: return "No hay espacio en el teléfono para guardar tu figura."
             case .noSeGuardo: return "No se pudo guardar tu figura. Prueba otra vez."
             }
@@ -158,6 +159,7 @@ enum CuerpoPropioReglas {
         var r: [String: Any] = [:]
         for (k, x) in v {
             guard esNombre(k, 40, mayusculas: true) else { throw Fallo.rota }
+            if nombraRopa(k) { continue }   // de la ropa no opina el archivo
             if let n = numero(x) { r[k] = n } else if let t = x as? String {
                 guard t.count <= 40, t.unicodeScalars.allSatisfy({ ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || " _-#.".unicodeScalars.contains($0) }) else { throw Fallo.rota }
                 r[k] = t
@@ -183,6 +185,63 @@ enum CuerpoPropioReglas {
     private static func esFecha(_ s: String) -> Bool {
         let p = s.split(separator: "-").compactMap { Int($0) }
         return s.count == 10 && p.count == 3 && (2020...2100).contains(p[0]) && (1...12).contains(p[1]) && (1...31).contains(p[2])
+    }
+
+    // MARK: La ropa (regla fija: de cuerpo entero, siempre con short y con la parte de arriba puesta)
+
+    /// Lo que lleva puesto un cuerpo entero en Health. Lo decide la app y nunca el archivo: un valor suyo que hable de ropa se deja
+    /// fuera, la foto se mira punto por punto (`cuida`) y el 3D solo sale si el motor confirma que lo vistió (cuerpo-visor.js).
+    static let ropa = ["short", "top"]
+    static func nombraRopa(_ k: String) -> Bool {
+        let p = k.lowercased().prefix { $0 != "." && $0 != "_" }
+        return ["ropa", "prenda", "prendas", "short", "top", "camisa", "playera", "desnudo"].contains(String(p))
+    }
+    enum Visto { case entero, busto }
+    /// La foto lista para verse. Con la cara en su lugar y tela en el pecho, la cadera y los muslos, queda como vino. Si falta tela en
+    /// alguno, del busto para abajo se borra de los datos mismos, así ninguna pantalla puede enseñarlo. Si ni la cara está donde
+    /// debe, no se sabe qué se vería y la figura no se abre. En la duda se enseña menos: una ropa clara o de color cálido también
+    /// deja solo el busto. `px`: RGBA, 4 por punto, la fila de arriba primero.
+    static func cuida(_ px: inout [UInt8], ancho: Int, alto: Int) throws -> Visto {
+        guard ancho > 0, alto > 0, px.count == ancho * alto * 4, abs(Double(ancho) / Double(alto) / fotoForma - 1) < 0.05 else { throw Fallo.sinCara }
+        // El color de la piel tira al rojo con cualquier tono y cualquier luz; la tela que se acepta es gris, azul o negra.
+        func parte(_ x: ClosedRange<Double>, _ y: ClosedRange<Double>, _ vale: (Int, Int, Int) -> Bool) -> Double {
+            var si = 0, n = 0
+            for f in stride(from: Int(y.lowerBound * Double(alto)), to: min(alto, Int(y.upperBound * Double(alto)) + 1), by: max(1, alto / 800)) {
+                for c in stride(from: Int(x.lowerBound * Double(ancho)), to: min(ancho, Int(x.upperBound * Double(ancho)) + 1), by: max(1, ancho / 400)) {
+                    let i = (f * ancho + c) * 4
+                    n += 1; if vale(Int(px[i]), Int(px[i + 1]), Int(px[i + 2])) { si += 1 }
+                }
+            }
+            return n == 0 ? 0 : Double(si) / Double(n)
+        }
+        let piel = { (r: Int, g: Int, b: Int) in max(r, g, b) > 50 && Double(r - b) > 0.08 * Double(r + g + b) }
+        let tela = { (r: Int, g: Int, b: Int) in max(r, g, b) < 150 && Double(r - b) < 0.05 * Double(r + g + b + 1) }
+        guard parte(0.43...0.57, 0.17...0.31, piel) > 0.4 else { throw Fallo.sinCara }
+        let puesta = [(0.36...0.64, 0.38...0.60), (0.34...0.66, 0.665...0.70), (0.34...0.46, 0.70...0.77), (0.55...0.67, 0.70...0.77)].allSatisfy { parte($0.0, $0.1, tela) > 0.95 }
+        // Con el fondo igual de oscuro no se distingue la tela de la sombra.
+        let fondo = [0.0...0.06, 0.94...1.0].allSatisfy { parte($0, 0.60...0.80, tela) < 0.05 }
+        if puesta, fondo { return .entero }
+        borraAbajo(&px, ancho: ancho, alto: alto)
+        return .busto
+    }
+    /// Hasta dónde llega el busto en la foto: entero hasta los hombros y de ahí se pierde en el fondo.
+    static let busto = 0.30...0.345
+    private static func borraAbajo(_ px: inout [UInt8], ancho: Int, alto: Int) {
+        let tira = max(1, ancho / 40), desde = busto.lowerBound * Double(alto), hasta = busto.upperBound * Double(alto)
+        px.withUnsafeMutableBufferPointer { p in
+            for f in Int(desde)..<alto {
+                let k = min(1, max(0, (Double(f) - desde) / (hasta - desde))), i0 = f * ancho * 4
+                for c in 0..<3 {
+                    var izq = 0, der = 0
+                    for x in 0..<tira { izq += Int(p[i0 + x * 4 + c]); der += Int(p[i0 + (ancho - 1 - x) * 4 + c]) }
+                    let a = Double(izq) / Double(tira), b = Double(der) / Double(tira)
+                    for x in 0..<ancho {
+                        let i = i0 + x * 4 + c, fondo = a + (b - a) * Double(x) / Double(ancho)
+                        p[i] = UInt8(min(255, max(0, Double(p[i]) * (1 - k) + fondo * k)))
+                    }
+                }
+            }
+        }
     }
 
     // MARK: Lo que se ve

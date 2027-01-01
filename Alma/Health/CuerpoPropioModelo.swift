@@ -23,15 +23,28 @@ private enum CuerpoPropioGuardado {
     static func abre(_ l: Lugar) throws -> CuerpoPropioLeida {
         guard let d = FileManager.default.contents(atPath: url(l).path) else { throw R.Fallo.rota }
         let f = try R.lee(d, huella: huella)
-        guard let p = f.piezas["foto"], let foto = foto(d.subdata(in: p.desde..<(p.desde + p.largo))) else { throw R.Fallo.rota }
-        return CuerpoPropioLeida(figura: f, datos: d, foto: foto)
+        guard let p = f.piezas["foto"] else { throw R.Fallo.rota }
+        return CuerpoPropioLeida(figura: f, datos: d, foto: try foto(d.subdata(in: p.desde..<(p.desde + p.largo))))
     }
-    /// La foto con que se ve al instante, al tamaño de la pantalla.
-    private static func foto(_ d: Data) -> UIImage? {
+    /// La foto con que se ve al instante, al tamaño de la pantalla. Es la única que sale de aquí, y ya pasó por la regla de la ropa.
+    private static func foto(_ d: Data) throws -> UIImage {
         guard let s = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 2_600,
-                                                                 kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
-        return UIImage(cgImage: i)
+                                                                 kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+              let rgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw R.Fallo.rota }
+        let a = i.width, h = i.height, orden = CGImageAlphaInfo.noneSkipLast.rawValue
+        var px = [UInt8](repeating: 0, count: a * h * 4)
+        let pintada = px.withUnsafeMutableBytes { b -> Bool in
+            guard let c = CGContext(data: b.baseAddress, width: a, height: h, bitsPerComponent: 8, bytesPerRow: a * 4, space: rgb, bitmapInfo: orden) else { return false }
+            c.draw(i, in: CGRect(x: 0, y: 0, width: a, height: h))
+            return true
+        }
+        guard pintada else { throw R.Fallo.rota }
+        if try R.cuida(&px, ancho: a, alto: h) == .entero { return UIImage(cgImage: i) }
+        guard let p = CGDataProvider(data: Data(px) as CFData),
+              let solo = CGImage(width: a, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: a * 4, space: rgb, bitmapInfo: CGBitmapInfo(rawValue: orden),
+                                 provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw R.Fallo.rota }
+        return UIImage(cgImage: solo)
     }
 
     /// Trae el archivo a «nueva», ya revisado y cifrado. El original no se toca.
@@ -126,6 +139,8 @@ final class CuerpoPropioLeida: Identifiable, Sendable {
 
     /// Si la persona ya salió de Health, lo que se estaba abriendo no se queda en memoria.
     private var adentro = false
+    /// El traslado en curso y su número: si la cuenta cambia mientras tanto, lo que llegue ya no es de nadie y se borra.
+    private var viaje: Task<Void, Never>?, turno = 0
 
     var hayFigura: Bool { CuerpoPropioGuardado.hay(.figura) }
     var hayAnterior: Bool { CuerpoPropioGuardado.hay(.anterior) }
@@ -155,13 +170,17 @@ final class CuerpoPropioLeida: Identifiable, Sendable {
     func trae(_ u: URL) {
         guard !trayendo else { return }
         trayendo = true; nueva = nil
-        Task {
+        let antes = viaje, mio = turno
+        viaje = Task {
+            await antes?.value   // uno que se canceló termina de borrar lo suyo antes de que empiece otro
             let r = await Task.detached(priority: .userInitiated) { () -> Result<CuerpoPropioLeida, Error> in
                 defer { if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) } }
                 return Result { try CuerpoPropioGuardado.trae(u) }
             }.value
+            guard mio == turno else { CuerpoPropioGuardado.borra(.nueva); return }
             // iOS no enseña una pantalla mientras otra se está bajando: se espera a que Health quede libre.
             try? await Task.sleep(for: .seconds(0.9))
+            guard mio == turno else { return }
             trayendo = false
             switch r {
             case .success(let f): nueva = f
@@ -175,6 +194,8 @@ final class CuerpoPropioLeida: Identifiable, Sendable {
         figura = nueva; nueva = nil; caidas = 0
     }
     func descarta() { nueva = nil; CuerpoPropioGuardado.borra(.nueva) }
+    /// La cuenta cambió o se cerró (SaludCuenta): lo que se estaba trayendo se cancela y se borra, y nada del cuerpo queda en memoria.
+    func cierra() { turno += 1; trayendo = false; aviso = nil; descarta(); suelta() }
     func recupera() { CuerpoPropioGuardado.cambia(); suelta(); busca() }
     func borraTodo() {
         if CuerpoPropioGuardado.borraTodo() { suelta() } else { aviso = "No se pudo borrar. Prueba otra vez." }
