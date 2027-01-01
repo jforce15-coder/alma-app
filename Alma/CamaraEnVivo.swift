@@ -278,9 +278,18 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         }
     }
 
+    /// La pantalla de la cámara está a la vista (CapaMomentsGuardados). Si se cerró mientras grababa, el Moment se guarda solo.
+    var enPantalla = true
+    /// Cerrada a media grabación, la cámara sigue viva hasta que el archivo quede cerrado: así la toma no se pierde.
+    private var hastaCerrarToma: CamaraEnVivo?
+
     func cerrar() {
         // Cerrar la Cámara corta el Moment sostenido por la misma puerta que soltar.
         salir(nil, por: .vistaSeFue)
+        if grabando {
+            hastaCerrarToma = self
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.hastaCerrarToma = nil }
+        }
         abierta = false
         volverAlFrente = false
         volvio()
@@ -1187,6 +1196,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             self?.parada.termino()
         }
         DispatchQueue.main.async {
+            defer { self.hastaCerrarToma = nil }
             // El Moment sostenido termina aquí: si se tira y hasta dónde sirve (donde se soltó).
             var fin = self.sostener.termino(empezoEn: self.empezoEn?.timeIntervalSinceReferenceDate)
             self.ultimoFin = fin
@@ -1338,7 +1348,7 @@ final class MedidorCuadros: @unchecked Sendable {
 
 /// Un Moment recién grabado, por revisar.
 struct MomentPorRevisar: Identifiable {
-    let id = UUID()
+    var id = UUID()
     let url: URL
     let fps: Double
     /// El zoom y la luz con que se grabó (para la imagen propia al armarlo, T7).
@@ -1347,6 +1357,10 @@ struct MomentPorRevisar: Identifiable {
     var marca: Double? = nil
     /// Hasta dónde sirve la toma: donde se soltó el obturador (ObturadorReglas.Sostener.Fin.corte).
     var corte: Double? = nil
+    /// Cuándo se grabó, y el look de su rollo en ese momento (MomentsGuardadoReglas.PorGuardar).
+    var fecha = Date()
+    var look: CamaraReglas.Look? = nil
+    var retoque: CamaraReglas.Retoque? = nil
 }
 
 struct CamaraEnVivoVista: View {
@@ -1375,6 +1389,8 @@ struct CamaraEnVivoVista: View {
     /// Grabar un Moment al abrir (CamaraEnVivo.grabarAlAbrir): cuándo se pidió, hasta que la cámara quede lista.
     @State private var grabarSolo: Date?
     @State private var creador = false
+    /// «Tus Moments», a un toque (CapaMomentsGuardados).
+    @State private var tusMoments = false
     @State private var elegirRollo = false
     /// El acomodo de ahora: con una medida de paso a medio giro (0 × 0), se queda el de antes (CamaraGiroReglas.horizontal).
     @State private var horizontal = false
@@ -1398,7 +1414,7 @@ struct CamaraEnVivoVista: View {
     private var rollo: R.Rollo? { rollos.rollo(rolloId) }
     /// Alma aconseja desde la isla (T6) solo con la Cámara en Moments, lista, sin grabar y sin nada encima (ni la revisión de
     /// un Moment ni el Modo creador).
-    private var almaMira: Bool { camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador }
+    private var almaMira: Bool { camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador && !tusMoments }
     private var look: R.Look { rollo?.look ?? .cine }
     /// La tira de controles en Moments, donde van las marcas del zoom: sale con su botón.
     @State private var controlesEnMoments = false
@@ -1488,6 +1504,7 @@ struct CamaraEnVivoVista: View {
             // Mientras se crea, la cámara descansa.
             if abierto { camara.cerrar() } else { camara.abrir() }
         }
+        .modifier(CapaMomentsGuardados(camara: camara, abierto: $tusMoments, ocupada: creador))
     }
 
     // MARK: Foto y Video, C · La imagen es el control (Juan, 24-dic-2026; ControlesPro.swift)
@@ -1904,8 +1921,9 @@ struct CamaraEnVivoVista: View {
                 // Lo elegido, su × y sus tomas: encima de la imagen, y solo sus botones reciben toques.
                 if almaMira { ElegirSujetoVista(sujeto: camara.consejo.marcas.sujeto, marcas: camara.consejo.marcas, conTomas: guias.toma, abajo: CGFloat(sitioMoments.tomasAbajo)) }
                 VStack {
-                    if enPantallaGrabando { reloj } else { chipRollo }
+                    if enPantallaGrabando { reloj } else { chips }
                     Spacer()
+                    if enMoments { AvisoEnFotos() }
                     if let t = guardando ?? camara.aviso {
                         Text(t).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta)
                             .multilineTextAlignment(.center)
@@ -1987,6 +2005,8 @@ struct CamaraEnVivoVista: View {
             if camara.tipo == .moments {
                 Toggle("Histograma", isOn: guia(\.histograma))
                 Toggle("Guía de la toma y del movimiento", isOn: guia(\.toma))
+                Divider()
+                InterruptorEnFotos()
             } else {
                 Toggle("Histograma (solo en Moments)", isOn: .constant(false)).disabled(true)
                 Toggle("Guía de la toma (solo en Moments)", isOn: .constant(false)).disabled(true)
@@ -2000,7 +2020,7 @@ struct CamaraEnVivoVista: View {
                 .frame(minWidth: 44, minHeight: 44)
         }
         .disabled(camara.grabando)
-        .accessibilityLabel("Guías de cámara")
+        .accessibilityLabel(camara.tipo == .moments ? "Guías de cámara y guardar en Fotos" : "Guías de cámara")
     }
 
     /// En Moments, el botón que cambia las marcas del zoom por la tira de controles (y de vuelta).
@@ -2076,18 +2096,47 @@ struct CamaraEnVivoVista: View {
         }
     }
 
+    /// Arriba de la imagen: el rollo y, en Moments, todos los Moments guardados.
+    private var chips: some View {
+        HStack(spacing: 8) {
+            chipRollo
+            if camara.tipo == .moments { chipTusMoments }
+        }
+        // Se tocan en 44 pt sin correr lo que va debajo.
+        .padding(.vertical, -6)
+    }
+
+    /// «Tus Moments», a un toque (Juan, 1-ene-2027: «¿Dónde puedo ver como todos los moments que he tomado?»).
+    private var chipTusMoments: some View {
+        Button { tusMoments = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.grid.2x2.fill").font(.system(size: 10, weight: .bold))
+                Text("TUS MOMENTS").font(EstiloCamara.mono(12)).lineLimit(1)
+            }
+            .foregroundStyle(EstiloCamara.tinta)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Capsule().fill(.black.opacity(0.6)))
+            .overlay(Capsule().stroke(EstiloCamara.raya))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(guardando != nil || camara.grabando)
+        .accessibilityLabel("Tus Moments. Ver todos los que has guardado")
+    }
+
     /// El chip de arriba: «Rollo nuevo ▾» (o el nombre del rollo que se sigue). Abre «Tus rollos» para seguir uno anterior o
     /// empezar otro, sin cerrar la cámara (Juan, 14-dic-2026). Mientras graba se ve el reloj en su lugar.
     private var chipRollo: some View {
         Button { elegirRollo = true } label: {
             HStack(spacing: 6) {
-                Text(R.chip(rollo, nuevo: rollos.esNuevo(rolloId)).uppercased()).font(EstiloCamara.mono(12))
+                Text(R.chip(rollo, nuevo: rollos.esNuevo(rolloId)).uppercased()).font(EstiloCamara.mono(12)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(EstiloCamara.tinta)
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Capsule().fill(.black.opacity(0.6)))
             .overlay(Capsule().stroke(EstiloCamara.raya))
+            .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(guardando != nil)
@@ -2302,7 +2351,12 @@ struct CamaraEnVivoVista: View {
             }
         case .moment(let u, let fps, let toma, let marca, let corte):
             marcaAnillo = nil
-            moment = MomentPorRevisar(url: u, fps: fps, toma: toma, marca: marca, corte: corte)
+            // Antes de verse queda apartada en la carpeta de la app: si la revisión se corta, no se pierde (MomentsGuardado).
+            let p = MomentsGuardadoReglas.PorGuardar(rollo: rolloId, fecha: Date(), fps: fps, zoom: toma.zoom, isoRelativo: toma.isoRelativo,
+                                                     escala: toma.escala, marca: marca, corte: corte, look: rollo?.look, retoque: rollo?.retoque)
+            let seVe = camara.enPantalla
+            let url = MomentsGuardado.shared.apartar(u, p, revisar: seVe)
+            if seVe { moment = MomentPorRevisar(p, url: url) }
         }
     }
 }

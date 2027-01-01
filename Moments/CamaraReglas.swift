@@ -61,6 +61,8 @@ enum CamaraReglas {
         var base: Base? = nil
         /// El RAW de la foto (mismo rollo), si se tomó en ese formato: para compartirlo y editarlo a fondo.
         var raw: String? = nil
+        /// El Moment ya está en la app Fotos: el identificador de su copia (MomentsGuardadoReglas). nil: todavía no.
+        var enFotos: String? = nil
     }
 
     /// La grabación base de un Moment: su archivo dentro del rollo, tal como salió de la cámara, y con qué se grabó.
