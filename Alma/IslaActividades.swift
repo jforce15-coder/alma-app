@@ -9,6 +9,7 @@ import UIKit
 ///   · La llamada con Alma: la pastilla con la roca y el reloj que sube.
 ///   · Lo que manda una página del Hub por el Puente ({ accion: "actividad" }): el Moment del día (5:00), la música de Alma
 ///     con el disco holográfico, Jam Studio En vivo · Grabando y la limpieza en curso.
+///   · Alma usa el iPhone por ti (MandoEnAlma): cada paso, quién lo hace y Parar.
 ///   · Ordenar el teléfono (OrdenarFotos): la limpieza de fotos con Los 4 y «2 473 de 8 300», mientras ordena.
 ///   · Progreso de cada pedido (Juan, 17-dic-2026; Hub Decisión 100): los pedidos fijados en la Isla, con la etapa del que
 ///     toca y el mini universo del de Los 4 que la hace; si hay varios, rotan (ProgresoReglas, ProgresoPedidos).
@@ -85,8 +86,8 @@ final class IslaActividades {
         let ahora = Date()
         for a in Activity<ActividadAlma>.activities {
             let vencida = a.content.state.aviso == nil && (a.content.staleDate.map { $0 < ahora } ?? false)
-            // «Tomando notas» nunca se retoma: si la app se cerró, ya no escucha.
-            if let t = R.Tipo(rawValue: a.attributes.tipo), t != .notas, vivas[t] == nil, IslaActividades.vive(a), !(t.dePagina && vencida) {
+            // La de Alma Control y «Tomando notas» nunca se retoman: si la app se cerró, ya no trabaja ni escucha.
+            if let t = R.Tipo(rawValue: a.attributes.tipo), t != .mando, t != .notas, vivas[t] == nil, IslaActividades.vive(a), !(t.dePagina && vencida) {
                 vivas[t] = a; estados[t] = a.content.state
             } else {
                 Task { await a.end(nil, dismissalPolicy: .immediate) }
@@ -234,6 +235,22 @@ final class IslaActividades {
     func ordenarTermina() {
         terminar(.limpieza, con: nil, ya: true)
         quitadas.remove(.limpieza)
+    }
+
+    // MARK: - Alma usa el iPhone por ti (MandoEnAlma)
+
+    /// Cada paso. Empieza al tocar «Hazlo» (Alma está a la vista, como pide Apple). → true si la isla lo está diciendo: con
+    /// «Te toca» ya alertó ella y no va también una notificación.
+    func mando(paso: String, hechos: Int, espera: Bool) -> Bool {
+        let quien = SesionesReglas.Rol.navegador
+        poner(.mando, R.mando(paso: paso, hechos: hechos, espera: espera, quien: quien.nombre, color: quien.colorHex,
+                              puntos: SesionesReglas.Rol.allCases.map { R.Punto(color: $0.colorHex, on: $0 == quien) }))
+        return vivas[.mando].map(IslaActividades.vive) ?? false
+    }
+
+    func mandoTermina() {
+        terminar(.mando, con: nil, ya: true)
+        quitadas.remove(.mando)
     }
 
     // MARK: - Alma escuchando (Conferencia: el modo conferencia y las notas de una reunión)

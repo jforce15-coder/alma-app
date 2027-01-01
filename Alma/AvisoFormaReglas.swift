@@ -137,7 +137,7 @@ enum AvisoFormaReglas {
 
     /// Las Actividades que llevan a Los 4 a la derecha de la forma chica. Las demás (música, llamada, Moment…) llevan su dato y
     /// el número va sobre su ícono.
-    static func conLos4(_ t: A.Tipo) -> Bool { [.fondo, .encargo, .progreso].contains(t) }
+    static func conLos4(_ t: A.Tipo) -> Bool { [.fondo, .encargo, .progreso, .mando].contains(t) }
 
     /// Cómo están Los 4: el avance se cuenta con su animación, no con un aviso. En un encargo giran un cuarto de vuelta por cada
     /// paso hecho; si uno te necesita, o en el avance de un pedido, van en fila con ese encendido.
@@ -146,7 +146,7 @@ enum AvisoFormaReglas {
         let nadie = [false, false, false, false]
         switch t {
         case .fondo: return Los4(modo: e.fondo?.modo ?? .reposo, encendidos: nadie, giro: e.giro)
-        case .encargo:
+        case .encargo, .mando:
             let on = (0 ..< 4).map { $0 < e.puntos.count && e.puntos[$0].on }
             if e.listo { return Los4(modo: .reposo, encendidos: nadie, giro: 0) }
             return e.teToca ? Los4(modo: .reposo, encendidos: on, giro: 0) : Los4(modo: .trabajando, encendidos: on, giro: Double(max(0, e.hechos)) * IslaFondoReglas.pasoGiro)
@@ -180,8 +180,9 @@ enum AvisoFormaReglas {
     /// nil si no hay ninguna.
     static func donde(vivas: [A.Tipo]) -> A.Tipo? {
         if vivas.contains(.fondo) { return .fondo }
-        // Nunca encima de «Tomando notas»: que Alma escucha no se tapa con un mensaje (queda la notificación de siempre).
-        return vivas.filter { $0 != .notas }.max { A.relevancia($0, teToca: false) < A.relevancia($1, teToca: false) }
+        // Nunca encima de «Tomando notas» ni de Alma usando el iPhone: que escucha, o su Parar, no se tapan con un mensaje
+        // (queda la notificación de siempre).
+        return vivas.filter { $0 != .notas && $0 != .mando }.max { A.relevancia($0, teToca: false) < A.relevancia($1, teToca: false) }
     }
 
     /// La ruta que abre ESE mensaje en el inicio (SADestino.abrir("noti", id): la forma A). Solo letras, números y «:_.-».

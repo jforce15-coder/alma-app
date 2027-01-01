@@ -94,6 +94,18 @@
       "compila_en": null
     },
     {
+      "nombre": "Alma Control",
+      "carpeta": "AlmaControl",
+      "prefijo": "Mando",
+      "dentro_de_alma": true,
+      "_dentro_de_alma": "La función «Alma usa tu iPhone» (Juan, 26-dic-2026: dentro de Alma, en su propio iPhone). project.yml solo lleva su Ventanilla: lo que mira y toca pide iOS 27, piezas de afuera y un permiso de red, y va en project-mando.yml, que Alma carga al abrirla (Alma/MandoEnAlma.swift). Lo que necesita las piezas va con #if canImport(CellUseRuntime): aquí se compilan sus reglas solas y en su robot, Alma entera con ella.",
+      "app_aparte": null,
+      "robot": ".github/workflows/alma-control.yml",
+      "nucleo": [],
+      "ventanilla_de_prueba": "Pruebas/Mando/main.swift",
+      "compila_en": null
+    },
+    {
       "nombre": "Pedazos",
       "carpeta": "Pedazos",
       "prefijo": "Pedazos",

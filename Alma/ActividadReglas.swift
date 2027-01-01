@@ -36,6 +36,9 @@ enum ActividadReglas {
         /// Los pedidos fijados en la Isla (Progreso de cada pedido, Hub Decisión 100): la etapa del que toca, con el mini
         /// universo del de Los 4 que la hace; si hay varios, rotan. La pone solo la app (ProgresoReglas.actividad).
         case progreso
+        /// Alma usa el iPhone por ti (Alma Control, Alma/MandoEnAlma.swift): cada paso, quién lo hace y el botón de parar. La
+        /// pone solo la app.
+        case mando
         /// Alma está escuchando en el modo conferencia o tomando notas de una reunión (NotasReunionReglas): nace y muere con la
         /// escucha, con «Terminar» a la mano. La pone solo la app (Conferencia).
         case notas
@@ -142,7 +145,7 @@ enum ActividadReglas {
 
     static func dato(_ t: Tipo) -> Dato {
         switch t {
-        case .encargo, .limpieza: return .progreso
+        case .encargo, .limpieza, .mando: return .progreso
         case .musica, .jam: return .ecualizador
         case .moment: return .cuenta
         case .llamada, .notas: return .reloj
@@ -155,7 +158,7 @@ enum ActividadReglas {
     /// vuelta y respira: IslaFondoReglas), «disco» (el disco holográfico) o un SF Symbol.
     static func icono(_ t: Tipo) -> String {
         switch t {
-        case .encargo, .llamada: return "roca"
+        case .encargo, .llamada, .mando: return "roca"
         case .fondo: return "almaViva"
         case .musica: return "disco"
         case .jam: return "record.circle"
@@ -216,6 +219,24 @@ enum ActividadReglas {
 
     /// El toque en la Actividad de Ordenar abre su pantalla (AlmaApp.onOpenURL, OrdenarReglas.esPantalla).
     static let enlaceOrdenar = "alma://ordenar"
+
+    // MARK: - Alma usa el iPhone por ti (Alma Control)
+
+    /// Como Los 4 cuando navegan: arriba quién (Navegador), abajo el paso («Abro Reloj»), y su punto encendido. Si espera el
+    /// sí, «Te toca a ti» con su alerta y sin decir de qué es (la pantalla bloqueada la ve cualquiera). El toque vuelve a
+    /// Alma, y volver la detiene.
+    static func mando(paso: String, hechos: Int, espera: Bool, quien: String, color: UInt32, puntos: [Punto]) -> Estado {
+        if espera {
+            return Estado(titulo: "Te toca a ti", linea: "Toca para ver qué va a hacer", color: coral, hechos: max(0, hechos),
+                          teToca: true, puntos: puntos, enlace: enlaceMando)
+        }
+        let p = limpio(paso)
+        return Estado(titulo: limpio(quien, max: tituloMax), linea: p.isEmpty ? "Usando tu iPhone" : p, color: color,
+                      hechos: max(0, hechos), puntos: puntos, enlace: enlaceMando)
+    }
+
+    /// El toque abre la pantalla de la función (AlmaApp.onOpenURL).
+    static let enlaceMando = "alma://control"
 
     // MARK: - Lo que se lee (sin datos privados en la pantalla bloqueada)
 
@@ -311,6 +332,8 @@ enum ActividadReglas {
         case .llamada: return nil
         // Sin la app que la cambie se ve vieja enseguida (la app la quita al soltar el audio o al volver).
         case .fondo: return ahora.addingTimeInterval(2 * 60)
+        // Trabaja 5 minutos como mucho (MandoReglas.minutos).
+        case .mando: return ahora.addingTimeInterval(6 * 60)
         // La app la vuelve a mandar cada minuto mientras escucha: si la app se cerró, la tarjeta lo dice (alVer).
         case .notas: return ahora.addingTimeInterval(150)
         }
@@ -321,7 +344,7 @@ enum ActividadReglas {
         switch t {
         case .encargo, .limpieza: return 15 * 60
         case .jam: return 5 * 60
-        case .moment, .musica, .llamada, .fondo, .progreso, .notas: return 0
+        case .moment, .musica, .llamada, .fondo, .progreso, .mando, .notas: return 0
         }
     }
 
@@ -331,6 +354,8 @@ enum ActividadReglas {
     static func relevancia(_ t: Tipo, teToca: Bool) -> Double {
         if teToca { return 100 }
         switch t {
+        // Alma tiene el teléfono en las manos: su Parar solo cede ante «Te toca» y el micrófono abierto.
+        case .mando: return 94
         // El micrófono abierto se ve siempre: solo «Te toca» le gana.
         case .notas: return 95
         case .moment: return 90

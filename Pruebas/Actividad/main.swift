@@ -210,6 +210,18 @@ do {
     revisa(R.bytes(o, tipo: .limpieza) < R.bytesMax / 2, "cabe en los 4 KB de Apple")
 }
 
+// Alma usa el iPhone por ti (Alma Control): como Los 4 cuando navegan
+do {
+    let on = [R.Punto(color: 1, on: false), R.Punto(color: 2, on: true)]
+    let p = R.mando(paso: "Abro Reloj", hechos: 2, espera: false, quien: "Navegador", color: 0x3D8BFF, puntos: on)
+    revisa(p.titulo == "Navegador" && p.linea == "Abro Reloj" && !p.teToca && p.puntos == on && p.enlace == "alma://control", "dice quién y el paso; el toque vuelve a su pantalla")
+    let s = R.mando(paso: "¿Toco «Enviar» en WhatsApp?", hechos: 3, espera: true, quien: "Navegador", color: 0x3D8BFF, puntos: on)
+    revisa(s.teToca && !s.linea.contains("WhatsApp") && !s.linea.contains("Enviar"), "al pedir el sí: «Te toca a ti», sin decir de qué en la pantalla bloqueada")
+    revisa(R.alerta(antes: p, ahora: s, appActiva: false) && !R.alerta(antes: s, ahora: p, appActiva: false), "alerta al pedir el sí, no en cada paso")
+    revisa(R.Tipo.allCases.allSatisfy { $0 == .mando || $0 == .notas || R.relevancia($0, teToca: false) < R.relevancia(.mando, teToca: false) }, "su Parar solo cede ante el micrófono abierto")
+    revisa(!R.Tipo.mando.dePagina && R.dePagina(["tipo": "mando"], ahora: ahora) == nil, "ninguna página la puede poner")
+}
+
 // Lo que dejó otra versión (24-dic-2026: Alma se cerraba al abrir después de actualizar). iOS le da a la versión nueva el
 // estado guardado por la anterior: se lee aunque falte cualquier campo o haya cambiado de forma.
 do {

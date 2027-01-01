@@ -11,7 +11,7 @@ puede correr aquí; al final dice «OK (…)» o solo lo que falló, con sus lí
     python3 .github/revisar-local.py --avisos   (solo la regla de los avisos legibles; la corre «Probar Tema»)
     python3 .github/revisar-local.py --piezas   (solo Una pieza por cosa; la corre «Probar las piezas»)
 """
-import glob, os, re, shutil, subprocess, sys
+import glob, json, os, re, shutil, subprocess, sys
 
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 YML = os.path.join(RAIZ, '.github/workflows/testflight.yml')
@@ -156,6 +156,13 @@ def main():
         codigo, salida = correr(script)
         if codigo != 0:
             fallas.append((p['name'], errores(salida)))
+    # Un módulo con su propio robot corre ahí sus pruebas (Alma Control, dic-2026): su paso cuenta igual.
+    with open(os.path.join(RAIZ, 'Ecosistema.json'), encoding='utf-8') as f:
+        robots = [m['robot'] for m in json.load(f)['modulos'] if m.get('robot')]
+    for robot in robots:
+        propio = yaml.safe_load(open(os.path.join(RAIZ, robot), encoding='utf-8'))
+        for p in [p for j in propio['jobs'].values() for p in j.get('steps', [])]:
+            nombrados.update(f for f in re.findall(r'[\w./-]+\.swift', p.get('run') or '') if f.startswith('Pruebas/'))
     for m in sorted(glob.glob(os.path.join(RAIZ, 'Pruebas/*/main.swift'))):
         rel = os.path.relpath(m, RAIZ)
         if rel not in nombrados:

@@ -5,7 +5,7 @@
 # (más lento, pero la compilación no se cae). Una sola copia: la usan testflight.yml, jam-studio.yml y find-by-alma.yml.
 # Para subir de versión: cambia VERSION y SUMA (shasum -a 256 de xcodegen.zip de esa versión). Hace falta 2.45.1 o más nuevo
 # (el ícono de Icon Composer; lo revisa testflight.yml).
-#   bash .github/xcodegen.sh   (deja el proyecto generado con «xcodegen generate»)
+#   bash .github/xcodegen.sh   (deja el proyecto generado con «xcodegen generate»; lo que le pases va a XcodeGen: --spec otro.yml)
 set -euo pipefail
 VERSION=2.49.1
 SUMA=85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
@@ -25,4 +25,4 @@ if [ ! -x "$DESTINO/xcodegen/bin/xcodegen" ]; then
 fi
 XG="${XG:-$DESTINO/xcodegen/bin/xcodegen}"
 "$XG" --version
-"$XG" generate
+"$XG" generate "$@"

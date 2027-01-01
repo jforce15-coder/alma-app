@@ -245,6 +245,8 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirClubs)) { _ in llamadaOculta = true; clubs = true }
             // Xbox de Entretenimiento (XboxVista.swift): a pantalla completa con Better xCloud; la llamada se baja.
             .modifier(XboxCubierta(llamadaOculta: $llamadaOculta))
+            // Alma usa el iPhone por ti (MandoEnAlma.swift, módulo Alma Control): a pantalla completa; la llamada se baja.
+            .modifier(MandoCubierta(llamadaOculta: $llamadaOculta))
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in
