@@ -59,31 +59,54 @@ final class RollosCamara: ObservableObject {
         rollos = leidos.filter { !R.vacio($0) }.sorted { $0.numero > $1.numero }
     }
 
-    private func escribir(_ r: R.Rollo) {
+    /// Escribe el rollo en el teléfono y dice si se pudo.
+    @discardableResult
+    private func escribir(_ r: R.Rollo) -> Bool {
         let d = Self.carpeta(r.id)
         Self.asegurar(Self.raiz)
         Self.asegurar(d)
-        if let data = try? JSONEncoder().encode(r) {
-            try? data.write(to: d.appendingPathComponent("rollo.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard let data = try? JSONEncoder().encode(r) else { return false }
+        return (try? data.write(to: d.appendingPathComponent("rollo.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+    }
+
+    /// ¿La toma quedó en el teléfono (su archivo y su rollo escrito)? Si el rollo no alcanzó a escribirse, lo intenta otra vez.
+    func quedoEscrita(_ tomaId: UUID, en rolloId: UUID) -> Bool {
+        guard let r = rollo(rolloId), let t = r.tomas.first(where: { $0.id == tomaId }) else { return false }
+        func quedo() -> Bool {
+            let data = try? Data(contentsOf: Self.carpeta(rolloId).appendingPathComponent("rollo.json"))
+            return MomentsGuardadoReglas.quedo(t, escrito: data.flatMap { try? JSONDecoder().decode(R.Rollo.self, from: $0) },
+                                               hayArchivo: FileManager.default.fileExists(atPath: Self.archivo(r, t.archivo).path))
+        }
+        return quedo() || (guardar(r) && quedo())
+    }
+
+    /// Quita lo que dejó en la carpeta del rollo un intento que se cortó antes de anotar la toma. Si ya está anotada, no toca nada.
+    func barrerRestos(_ tomaId: UUID, en rolloId: UUID) {
+        guard rollo(rolloId)?.tomas.contains(where: { $0.id == tomaId }) != true else { return }
+        let dir = Self.carpeta(rolloId), fm = FileManager.default
+        for n in MomentsGuardadoReglas.restos(tomaId, en: (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []) {
+            try? fm.removeItem(at: dir.appendingPathComponent(n))
         }
     }
 
     func rollo(_ id: UUID) -> R.Rollo? { rollos.first { $0.id == id } }
 
     /// Guarda un cambio del rollo (orden, recorte, mood, look, gancho, voz, título). Un rollo nuevo se escribe en el teléfono
-    /// recién con su primera toma (CamaraReglas.seEscribe); antes vive solo en memoria.
-    func guardar(_ r: R.Rollo) {
-        guard let i = rollos.firstIndex(where: { $0.id == r.id }) else { return }
+    /// recién con su primera toma (CamaraReglas.seEscribe); antes vive solo en memoria. Dice si quedó escrito.
+    @discardableResult
+    func guardar(_ r: R.Rollo) -> Bool {
+        guard let i = rollos.firstIndex(where: { $0.id == r.id }) else { return false }
         rollos[i] = r
-        guard R.seEscribe(r, nuevo: nuevos.contains(r.id)) else { return }
+        guard R.seEscribe(r, nuevo: nuevos.contains(r.id)), escribir(r) else { return false }
         nuevos.remove(r.id)
-        escribir(r)
+        return true
     }
 
-    func cambiar(_ id: UUID, _ f: (inout R.Rollo) -> Void) {
-        guard var r = rollo(id) else { return }
+    @discardableResult
+    func cambiar(_ id: UUID, _ f: (inout R.Rollo) -> Void) -> Bool {
+        guard var r = rollo(id) else { return false }
         f(&r)
-        guardar(r)
+        return guardar(r)
     }
 
     // MARK: - Nuevo, soltar, borrar
@@ -201,7 +224,7 @@ final class RollosCamara: ObservableObject {
         let nombre = (momento ? "moment-" : "toma-") + id.uuidString + "." + ext
         let destino = dir.appendingPathComponent(nombre)
         // Lo que dejó un intento que se cortó antes de anotarse en el rollo.
-        try? FileManager.default.removeItem(at: destino)
+        barrerRestos(id, en: rolloId)
         do { try FileManager.default.moveItem(at: origen, to: destino) } catch { try? FileManager.default.removeItem(at: origen); return nil }
         if let fecha { try? FileManager.default.setAttributes([.creationDate: fecha], ofItemAtPath: destino.path) }
         var toma: R.Toma
@@ -242,6 +265,7 @@ final class RollosCamara: ObservableObject {
         var b = base?.base
         if let base {
             b?.archivo = "base-" + tomaId.uuidString + ".mov"
+            try? FileManager.default.removeItem(at: Self.archivo(r, b?.archivo ?? ""))   // la de un intento anterior
             do { try FileManager.default.moveItem(at: base.url, to: Self.archivo(r, b?.archivo ?? "")) } catch {
                 try? FileManager.default.removeItem(at: base.url)
                 b = nil

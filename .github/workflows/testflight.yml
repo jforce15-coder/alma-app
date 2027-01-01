@@ -3345,6 +3345,8 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           if grep -nE 'URLSession|https?://' Alma/MomentsGuardado*.swift || grep -rlE 'PHAssetCreationRequest' Alma | grep -v 'Alma/CamaraVideo.swift'; then echo "::error::Los Moments no salen a la red y a Fotos solo se llega por CamaraVideo.agregarAFotos."; exit 1; fi
+          if grep -nE 'PHAssetCollection|readWrite' Alma/CamaraVideo.swift Alma/MomentsGuardado*.swift; then echo "::error::La Cámara solo agrega a Fotos: ni álbumes ni acceso completo."; exit 1; fi
+          grep -q 'NSPrivacyAccessedAPICategoryDiskSpace' Alma/PrivacyInfo.xcprivacy || { echo "::error file=Alma/PrivacyInfo.xcprivacy::Alma mira el espacio libre: decláralo (E174.1)."; exit 1; }
           grep -q 'MomentsGuardado.shared.apartar(u, p' Alma/CamaraEnVivo.swift && grep -q 'MomentsGuardado.shared.soltar(moment.id)' Alma/MomentoArmado.swift && grep -q 'RecopiladoVista(ver: true)' Alma/MomentsGuardado.swift \
             || { echo "::error file=Alma/MomentsGuardado.swift::La toma se aparta antes de verse, se guarda sola si la revisión se corta, y «Tus Moments» se abre desde la cámara."; exit 1; }
           xcrun swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Alma/MomentsGuardadoReglas.swift Pruebas/MomentsGuardado/main.swift -o /tmp/momentsguardado
