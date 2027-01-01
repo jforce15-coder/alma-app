@@ -69,7 +69,7 @@ import UIKit
         }
         avisa?(tramo.paraPagina)
     }
-    func captura(_ s: Double, acostado: Bool) { banda = 110; lado = acostado ? .izquierda : .abajo; montada = true; cuadro.paraHealth = s <= 1.4 ? 1 : 0; meta = s > 1 ? 2 : 1; enCuerpo = s > 1; cuadro.s = s }
+    func captura(_ s: Double, acostado: Bool) { banda = 156; lado = acostado ? .izquierda : .abajo; montada = true; cuadro.paraHealth = s <= 1.4 ? 1 : 0; meta = s > 1 ? 2 : 1; enCuerpo = s > 1; cuadro.s = s }
     /// Sin viaje: la página se recargó, cambió o empezó algo que ocupa el inicio.
     func corta() {
         reloj?.invalidate(); reloj = nil
