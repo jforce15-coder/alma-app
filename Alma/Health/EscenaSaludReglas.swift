@@ -85,10 +85,15 @@ enum EscenaSaludReglas {
     // MARK: De Health a Body (s de 1 a 2): la misma figura en el mismo lugar, y la cámara se acerca
 
     /// Cuánto se acerca y hacia dónde: la cabeza y los hombros, nunca más abajo. Lo de abajo se pierde en la neblina, debajo de los datos.
-    static let zoom = 0.22, mira = 0.2
+    static let zoom = 0.22, mira = 0.25
     /// Cuánto gira sola la figura al llegar a Body (radianes); en Health vuelve a como estaba.
     static let giro = -0.9
     static func acerca(_ s: Double, reducido: Bool) -> Double { reducido ? 1 : 1 + zoom * min(1, max(0, s - 1)) }
+    /// Hasta dónde sube la neblina maciza, contando de abajo: lo justo para tapar el botón del cubo, que al acercarse baja con la figura
+    /// (está «pie» arriba de la orilla con la cámara lejos). Así se ven los hombros, y el botón nunca se asoma.
+    static func maciza(pie: Double, alto: Double, _ s: Double, reducido: Bool) -> Double {
+        pie - (acerca(s, reducido: reducido) - 1) * (alto * (1 - mira) - pie)
+    }
     /// La neblina que sube en Body hasta los datos.
     static func neblinaCuerpo(_ s: Double, reducido: Bool) -> Double { reducido ? min(1, max(0, s - 1)) : tramo(s, 1, 1.4) }
     /// En los mismos lugares: primero se van los datos de Health y después llegan los de Body, uno tras otro. Nunca dos cifras encimadas.
