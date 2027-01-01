@@ -176,7 +176,7 @@ final class RollosCamara: ObservableObject {
         let nombre = (momento ? "moment-" : "toma-") + id.uuidString + "." + ext
         let destino = dir.appendingPathComponent(nombre)
         do { try FileManager.default.moveItem(at: origen, to: destino) } catch { try? FileManager.default.removeItem(at: origen); return nil }
-        let toma: R.Toma
+        var toma: R.Toma
         if tipo == .foto {
             guard let src = CGImageSourceCreateWithURL(destino as CFURL, nil), CGImageSourceGetCount(src) > 0 else { try? FileManager.default.removeItem(at: destino); return nil }
             toma = R.nuevaToma(id: id, tipo: .foto, archivo: nombre, duracion: 0, mood: r0.mood)
@@ -187,6 +187,7 @@ final class RollosCamara: ObservableObject {
                            : R.nuevaToma(id: id, tipo: .video, archivo: nombre, duracion: dur, mood: rollo(rolloId)?.mood ?? r0.mood)
         }
         guard rollo(rolloId) != nil else { try? FileManager.default.removeItem(at: destino); return nil }
+        if momento { toma.zona = TimeZone.current.identifier }
         cambiar(rolloId) { $0.tomas.append(toma) }
         return toma
     }
@@ -243,9 +244,10 @@ final class RollosCamara: ObservableObject {
 
     /// Arma un Recopilado: un rollo nuevo con los Moments escogidos, en ese orden, que se edita como cualquier rollo. Cada archivo
     /// se enlaza (enlace duro: no ocupa más espacio) y, si no se puede, se copia. Los Moments de origen no se mueven ni se
-    /// borran; borrar uno de los dos rollos no toca el archivo del otro. Devuelve nil si quedaron menos de dos.
-    func recopilar(_ elegidos: [RecopiladoReglas.Elegible]) async -> R.Rollo? {
-        guard RecopiladoReglas.puedeArmar(elegidos.map(\.id)) else { return nil }
+    /// borran; borrar uno de los dos rollos no toca el archivo del otro. Devuelve nil si quedaron menos de `minimo`. `vestir` le
+    /// pone la receta antes de guardarlo (el video de una Session: SessionMomentsReglas.vestir).
+    func recopilar(_ elegidos: [RecopiladoReglas.Elegible], minimo: Int = RecopiladoReglas.minimo, vestir: (R.Rollo) -> R.Rollo = { $0 }) async -> R.Rollo? {
+        guard RecopiladoReglas.puedeArmar(elegidos.map(\.id), minimo: minimo) else { return nil }
         let id = UUID()
         let dir = Self.carpeta(id)
         Self.asegurar(Self.raiz)
@@ -261,11 +263,11 @@ final class RollosCamara: ObservableObject {
             }
         }.value
         let quedan = zip(elegidos, listos).filter { $0.1 }.map { $0.0 }
-        guard RecopiladoReglas.puedeArmar(quedan.map(\.id)) else {
+        guard RecopiladoReglas.puedeArmar(quedan.map(\.id), minimo: minimo) else {
             try? FileManager.default.removeItem(at: dir)
             return nil
         }
-        let r = RecopiladoReglas.armar(quedan, id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date())
+        let r = vestir(RecopiladoReglas.armar(quedan, id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date()))
         rollos.insert(r, at: 0)
         escribir(r)
         return r

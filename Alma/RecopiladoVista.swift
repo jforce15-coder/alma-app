@@ -1,18 +1,21 @@
 import SwiftUI
 
-/// Escoger los Moments del **Recopilado** (Moments, R1; lógica en RecopiladoReglas.swift). Se abre con «Recopilado» en «Tus
-/// rollos» (ElegirRolloCamara, CamaraVista.swift). Una cuadrícula con todos los Moments de todos los rollos, el más nuevo
-/// primero, con su miniatura y lo que dura. Tocar uno lo escoge y le pone su número; tocarlo otra vez lo quita. Con 2 o más,
-/// «Armar» hace el rollo nuevo (RollosCamara.recopilar) y abre la edición de siempre (EdicionCamaraVista): mood, look, gancho,
+/// Todos los Moments, agrupados por **Session** (SessionMomentsReglas.swift), y el **Recopilado** (Moments, R1; lógica en
+/// RecopiladoReglas.swift). Se abre con «Recopilado» en «Tus rollos» (ElegirRolloCamara, CamaraVista.swift). Cada Session, la más
+/// nueva primero, con su nombre, «Hacer el video» (SessionVideoVista) y sus Moments del primero al último, con su miniatura y lo
+/// que dura. Tocar uno lo escoge y le pone su número; tocarlo otra vez lo quita. Con uno solo escogido se puede separar la Session
+/// ahí o quitarlo de ella (SessionMoments lo recuerda; el Moment no se mueve ni se borra). Con 2 o más, «Armar» hace el rollo nuevo (RollosCamara.recopilar) y abre la edición de siempre (EdicionCamaraVista): mood, look, gancho,
 /// voz, título, Fotos y Compartir. Aquí no se arma ningún video: eso lo hace solo CamaraVideo.
 /// Nada sale del teléfono, y los Moments de origen no se mueven ni se borran.
 struct RecopiladoVista: View {
     typealias R = CamaraReglas
     typealias Q = RecopiladoReglas
+    typealias S = SessionMomentsReglas
 
     @Environment(\.dismiss) private var cerrar
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
     @ObservedObject private var rollos = RollosCamara.shared
+    @ObservedObject private var guardado = SessionMoments.shared
     @State private var todos: [Q.Elegible] = []
     @State private var cargado = false
     @State private var elegidos: [UUID] = []
@@ -20,10 +23,17 @@ struct RecopiladoVista: View {
     @State private var falla: String?
     /// El Recopilado recién armado, abierto en la edición.
     @State private var abierto: UUID?
+    /// El video de una Session, abierto; y la Session que se está haciendo.
+    @State private var video: VideoDeSession?
+    @State private var haciendo: UUID?
+    @State private var porNombrar: S.Session?
+    @State private var nombre = ""
 
     private let columnas = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
     var body: some View {
+        let grabados = todos.map(SessionMoments.grabado)
+        let sesiones = S.agrupar(grabados, guardado.ajustes)
         NavigationStack {
             VStack(spacing: 0) {
                 encabezado
@@ -39,17 +49,16 @@ struct RecopiladoVista: View {
                     Spacer()
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columnas, spacing: 8) {
-                            ForEach(todos) { e in celda(e) }
-                        }
+                        LazyVGrid(columns: columnas, spacing: 8) { secciones(sesiones, sueltos: S.sueltos(grabados, guardado.ajustes)) }
                         .padding(.horizontal, 14).padding(.bottom, 12)
                     }
                 }
-                pie
+                if !elegidos.isEmpty { pie(sesiones) }
             }
             .background(EstiloCamara.negro.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $abierto) { id in EdicionCamaraVista(id: id) }
+            .navigationDestination(item: $video) { v in SessionVideoVista(video: v) }
         }
         .tint(EstiloCamara.ambar)
         .preferredColorScheme(.dark)
@@ -59,6 +68,11 @@ struct RecopiladoVista: View {
         .alert("No se pudo armar", isPresented: Binding(get: { falla != nil }, set: { if !$0 { falla = nil } })) {
             Button("Entendido", role: .cancel) { falla = nil }
         } message: { Text(falla ?? "") }
+        .alert("Nombre de la Session", isPresented: Binding(get: { porNombrar != nil }, set: { if !$0 { porNombrar = nil } }), presenting: porNombrar) { s in
+            TextField("Camino al río", text: $nombre)
+            Button("Guardar") { guardado.cambiar(S.nombrar(s, nombre, guardado.ajustes)) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { _ in Text("También es el título de su video. Vacío, vuelve a su fecha.") }
     }
 
     // MARK: - Partes
@@ -66,8 +80,9 @@ struct RecopiladoVista: View {
     private var encabezado: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Recopilado").font(EstiloCamara.serif(34)).foregroundStyle(EstiloCamara.tinta)
-                Text("ESCOGE LOS MOMENTS EN ORDEN").font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+                Text("Tus Moments").font(EstiloCamara.serif(34)).foregroundStyle(EstiloCamara.tinta)
+                Text("Haz el video de una Session de un toque, o toca los Moments en el orden que quieras.")
+                    .font(EstiloCamara.texto(13)).foregroundStyle(EstiloCamara.gris).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Button { cerrar() } label: {
@@ -80,9 +95,69 @@ struct RecopiladoVista: View {
         .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 12)
     }
 
-    private var pie: some View {
+    @ViewBuilder private func secciones(_ sesiones: [S.Session], sueltos: [S.Grabado]) -> some View {
+        let porId = Dictionary(todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        ForEach(Array(sesiones.enumerated()), id: \.element.id) { k, s in
+            Section {
+                celdas(s.moments, porId)
+            } header: {
+                encabezadoSession(s, anterior: k + 1 < sesiones.count ? sesiones[k + 1] : nil)
+            }
+        }
+        if !sueltos.isEmpty {
+            Section {
+                celdas(sueltos, porId)
+            } header: {
+                Text("Fuera de su Session").font(EstiloCamara.serif(24)).foregroundStyle(EstiloCamara.gris)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+
+    private func celdas(_ ms: [S.Grabado], _ porId: [UUID: Q.Elegible]) -> some View {
+        ForEach(ms.compactMap { porId[$0.id] }) { e in celda(e) }
+    }
+
+    private func encabezadoSession(_ s: S.Session, anterior: S.Session?) -> some View {
+        let hecho = guardado.video(s)
+        return EncabezadoSession(
+            titulo: S.titulo(s, ahora: Date()), detalle: S.detalle(s), tieneVideo: hecho != nil, haciendo: haciendo == s.id,
+            activo: haciendo == nil && !armando,
+            hacer: { hacerVideo(s) },
+            ver: { if let hecho { video = VideoDeSession(id: hecho) } },
+            nombrar: { nombre = s.nombre ?? ""; porNombrar = s },
+            unir: anterior.map { a -> () -> Void in { guardado.cambiar(S.unir(s, con: a, guardado.ajustes)) } })
+    }
+
+    /// Con un solo Moment escogido: corregir su Session.
+    @ViewBuilder private func corregir(_ id: UUID, _ sesiones: [S.Session]) -> some View {
+        HStack(spacing: 10) {
+            if guardado.ajustes.fuera.contains(id) {
+                botonChico("Devolver a su Session") { S.devolver(id, $0) }
+            } else if let s = sesiones.first(where: { $0.moments.contains { $0.id == id } }) {
+                if S.puedeSeparar(s, desde: id) { botonChico("Empezar otra Session aquí") { S.separar(s, desde: id, $0) } }
+                botonChico("Quitar de la Session") { S.quitar(id, $0) }
+            }
+        }
+    }
+
+    private func botonChico(_ titulo: String, _ cambio: @escaping (S.Ajustes) -> S.Ajustes) -> some View {
+        Button {
+            guardado.cambiar(cambio(guardado.ajustes))
+            elegidos = []
+        } label: {
+            Text(titulo).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta).multilineTextAlignment(.center)
+                .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)
+                .background(RoundedRectangle(cornerRadius: 14).fill(EstiloCamara.boton))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pie(_ sesiones: [S.Session]) -> some View {
         let escogidos = Q.enOrden(elegidos, de: todos)
         return VStack(spacing: 10) {
+            if elegidos.count == 1 { corregir(elegidos[0], sesiones) }
             Text(resumen(escogidos)).font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
                 .frame(maxWidth: .infinity, alignment: .leading)
             BotonPrincipalCamara(titulo: armando ? "Armando…" : "Armar", icono: "film.stack", activo: Q.puedeArmar(elegidos) && !armando) {
@@ -95,7 +170,6 @@ struct RecopiladoVista: View {
 
     private func resumen(_ escogidos: [Q.Elegible]) -> String {
         let n = escogidos.count
-        if n == 0 { return "TOCA LOS MOMENTS EN EL ORDEN EN QUE QUIERES VERLOS" }
         let cuantos = (n == 1 ? "1 MOMENT" : "\(n) MOMENTS") + " · " + R.segundos(Q.duracion(escogidos)).uppercased()
         if n < Q.minimo { return cuantos + " · ESCOGE AL MENOS \(Q.minimo)" }
         if n >= Q.maximo { return cuantos + " · MÁXIMO \(Q.maximo)" }
@@ -150,6 +224,17 @@ struct RecopiladoVista: View {
         let hay = Set(lista.map(\.id))
         elegidos = elegidos.filter { hay.contains($0) }
         cargado = true
+    }
+
+    /// Un toque: la Session se vuelve video (SessionMoments.hacerVideo) y se abre.
+    private func hacerVideo(_ s: S.Session) {
+        guard haciendo == nil else { return }
+        haciendo = s.id
+        Task { @MainActor in
+            let v = await guardado.hacerVideo(s, de: todos)
+            haciendo = nil
+            if let v { video = v } else { falla = "No se pudo hacer el video de esta Session. Prueba otra vez." }
+        }
     }
 
     private func armar(_ escogidos: [Q.Elegible]) {

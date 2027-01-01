@@ -1253,7 +1253,7 @@ jobs:
           grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
           # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
           D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Moments Clubs | LC_ALL=C sort | tr '\n' ' ')"
-          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/CoachModelo.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
+          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/CoachModelo.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/SessionMoments.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
       # «Qué puede este equipo» (Juan, 23-dic-2026): la voz, el dictado, el modelo de Apple y lo de hoy, en palabras simples. Lógica pura.
@@ -3319,6 +3319,16 @@ jobs:
             || { echo "::error file=Moments/CamaraReglas.swift::Rollo.recopilado se lee con decodeIfPresent: un rollo de antes abre igual."; exit 1; }
           xcrun swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
           /tmp/recopilado
+
+      # Las Sessions de Moments (Juan, 1-ene-2027): los Moments de una salida, juntos, y su video de un toque.
+      - name: Probar las Sessions de Moments
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'AVMutableComposition|AVAssetExportSession|URLSession|https?://|PHAsset|CLLocation|removeItem|moveItem|borrar' Moments/SessionMomentsReglas.swift Alma/SessionMoments.swift Alma/SessionMomentsVista.swift Alma/EditorialCamara.swift; then
+            echo "::error::Una Session no arma video por su cuenta (CamaraVideo), no usa la red, el carrete ni la ubicación, y no mueve ni borra Moments."; exit 1
+          fi
+          xcrun swiftc Moments/CamaraReglas.swift Moments/SessionMomentsReglas.swift Pruebas/SessionMoments/main.swift -o /tmp/session-moments
+          /tmp/session-moments
 
       # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… y su destello a las 2 p.m.»; 17-dic-2026, en la
       # prueba del icono: A · Cielo de noche con los ojos Λ Λ de la roca chica y un círculo grande que llena casi todo el

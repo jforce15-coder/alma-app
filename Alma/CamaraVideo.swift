@@ -7,7 +7,8 @@ import UIKit
 /// El video de un rollo (Cámara de Alma, rebanada 1; tiempos y números en CamaraReglas.swift). Uno solo para la vista previa y
 /// para el archivo final, así lo que se ve es lo que sale:
 ///   · AVMutableComposition: las tomas una tras otra con su recorte; cada foto ocupa 2,5 s sobre un «lienzo negro» de 1 s
-///     estirado (un video chico que la app hace una vez), así toda la línea tiene cuadros y nada queda sin pintar.
+///     estirado (un video chico que la app hace una vez), así toda la línea tiene cuadros y nada queda sin pintar. Un rollo con
+///     fundido (el de una Session) usa dos pistas que se turnan, y las tomas se enciman justo lo que dura el fundido.
 ///   · Sonido: solo la voz encima (si hay). El sonido de las tomas nunca entra (Juan: «todos los videos sin sonido a menos que
 ///     le agreguemos alguno»).
 ///   · Un compositor propio (CompositorCamara) pinta cada cuadro en Core Image: encuadre vertical 1080 × 1920, el acercamiento
@@ -39,14 +40,20 @@ enum CamaraVideo {
 
     @MainActor
     static func armar(_ r: R.Rollo) async throws -> Armado {
-        let tramos = R.linea(r.tomas)
+        let fundido = r.fundido ?? 0
+        let tramos = R.linea(r.tomas, fundido: fundido)
         guard !tramos.isEmpty else { throw Falla.vacio }
-        let total = tramos.last!.hasta
         let comp = AVMutableComposition()
-        guard let pista = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Falla.exportar("sin pista de video") }
-        let plan = PlanCamara.armar(r, total: total)
+        // Con cortes secos, una pista; con fundido, dos que se turnan (la toma 0 en la primera, la 1 en la segunda, la 2 en la primera…).
+        var pistas: [AVMutableCompositionTrack] = []
+        for _ in 0 ..< (fundido > 0 && tramos.count > 1 ? 2 : 1) {
+            guard let p = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Falla.exportar("sin pista de video") }
+            pistas.append(p)
+        }
         let escala: CMTimeScale = 600
-        var infos: [(InstruccionCamara.Fuente, ReveladoCamara.Plan)] = []
+        var infos: [(CapaCamara.Fuente, ReveladoCamara.Plan)] = []
+        /// Dónde terminó la última toma puesta y cuánto duró.
+        var fin = CMTime.zero, largo = 0.0
 
         for tr in tramos {
             let toma = r.tomas[tr.indice]
@@ -55,7 +62,9 @@ enum CamaraVideo {
             var medida: R.MedidaLuz?
             if r.look == .cine { medida = await medidaDe(toma, u) }
             let revelado = ReveladoCamara.plan(look: r.look, retoque: r.retoque, medida: medida, neutro: toma.neutro == true)
-            let inicio = pista.segments.isEmpty ? CMTime.zero : pista.timeRange.end
+            let pista = pistas[infos.count % pistas.count]
+            let cruce = pistas.count > 1 && !infos.isEmpty ? R.cruce(largo, tr.duracion, fundido) : 0
+            let inicio = cruce > 0 ? fin - CMTime(seconds: cruce, preferredTimescale: escala) : fin
             switch tr.tipo {
             case .video:
                 let a = AVURLAsset(url: u)
@@ -78,13 +87,30 @@ enum CamaraVideo {
                                      toDuration: CMTime(seconds: tr.duracion, preferredTimescale: escala))
                 infos.append((.foto(u), revelado))
             }
+            fin = pista.timeRange.end
+            largo = (fin - inicio).seconds
         }
 
-        // Los tiempos de cada instrucción salen de los tramos que de verdad quedaron en la pista (sin huecos ni encimados).
-        let tramosPista = pista.segments.filter { !$0.isEmpty }.map(\.timeMapping.target)
-        guard !tramosPista.isEmpty, tramosPista.count == infos.count else { throw Falla.exportar("las tomas no se pudieron leer") }
-        let instrucciones: [InstruccionCamara] = zip(tramosPista, infos).map { InstruccionCamara(rango: $0.0, pista: pista.trackID, fuente: $0.1.0, revelado: $0.1.1, plan: plan) }
-        let fin = pista.timeRange.end
+        // Los tiempos de cada instrucción salen de los tramos que de verdad quedaron en las pistas.
+        let puestos = pistas.map { p in p.segments.filter { !$0.isEmpty }.map(\.timeMapping.target) }
+        guard !infos.isEmpty, puestos.indices.allSatisfy({ puestos[$0].count == (infos.count + pistas.count - 1 - $0) / pistas.count }) else { throw Falla.exportar("las tomas no se pudieron leer") }
+        let capas: [CapaCamara] = infos.indices.map { k in
+            let n = k % pistas.count
+            return CapaCamara(rango: puestos[n][k / pistas.count], pista: pistas[n].trackID, fuente: infos[k].0, revelado: infos[k].1)
+        }
+        let plan = PlanCamara.armar(r, total: fin.seconds)
+        // Cada toma sola y, entre dos que se enciman, un tramo con las dos: juntos cubren todo el video, sin huecos.
+        var instrucciones: [InstruccionCamara] = []
+        for k in capas.indices {
+            let c = capas[k].rango
+            let sigue = k + 1 < capas.count ? capas[k + 1] : nil
+            let desde = k > 0 ? CMTimeMaximum(c.start, capas[k - 1].rango.end) : c.start
+            let hasta = sigue.map { CMTimeMinimum(c.end, $0.rango.start) } ?? c.end
+            if hasta > desde { instrucciones.append(InstruccionCamara(rango: CMTimeRange(start: desde, end: hasta), capas: [capas[k]], plan: plan)) }
+            if let sigue, sigue.rango.start < c.end {
+                instrucciones.append(InstruccionCamara(rango: CMTimeRange(start: sigue.rango.start, end: c.end), capas: [capas[k], sigue], plan: plan))
+            }
+        }
 
         // La voz encima, cortada donde termina el video. El sonido de las tomas no entra.
         if let v = r.voz {
@@ -203,12 +229,18 @@ final class PlanCamara: @unchecked Sendable {
 
     let gancho: (imagen: CIImage, inicio: Double, fin: Double)?
     let titulo: (imagen: CIImage, inicio: Double, fin: Double)?
+    /// La portada y la firma de la plantilla Editorial (EditorialCamara.swift): entran y salen suave.
+    let portada: (imagen: CIImage, inicio: Double, fin: Double)?
+    let firma: (imagen: CIImage, inicio: Double, fin: Double)?
     let palabras: [R.Palabra]
     let lineas: [R.LineaSub]
     private var subs: [String: CIImage] = [:]
     private let candado = NSLock()
 
-    init(gancho: (CIImage, Double, Double)?, titulo: (CIImage, Double, Double)?, palabras: [R.Palabra]) {
+    init(gancho: (CIImage, Double, Double)?, titulo: (CIImage, Double, Double)?, portada: (CIImage, Double, Double)?,
+         firma: (CIImage, Double, Double)?, palabras: [R.Palabra]) {
+        self.portada = portada.map { (imagen: $0.0, inicio: $0.1, fin: $0.2) }
+        self.firma = firma.map { (imagen: $0.0, inicio: $0.1, fin: $0.2) }
         self.gancho = gancho.map { (imagen: $0.0, inicio: $0.1, fin: $0.2) }
         self.titulo = titulo.map { (imagen: $0.0, inicio: $0.1, fin: $0.2) }
         self.palabras = palabras
@@ -222,12 +254,17 @@ final class PlanCamara: @unchecked Sendable {
         if R.validarGancho(tg) == nil, let t = R.tramoGancho(total: total, texto: tg), let img = TextosCamara.gancho(tg) {
             gancho = (img, t.inicio, t.fin)
         }
-        var titulo: (CIImage, Double, Double)?
-        if R.tituloVisible(r.titulo), let t = R.tramoTitulo(total: total, finGancho: gancho?.2), let img = TextosCamara.titulo(r) {
+        var titulo: (CIImage, Double, Double)?, portada: (CIImage, Double, Double)?, firma: (CIImage, Double, Double)?
+        if r.titulo.plantilla == .editorial {
+            if R.tituloVisible(r.titulo) {
+                if let t = R.tramoPortada(total: total, conGancho: gancho != nil), let img = EditorialCamara.portada(r) { portada = (img, t.inicio, t.fin) }
+                if let t = R.tramoFirma(total: total, finGancho: gancho?.2), let img = EditorialCamara.firma(r) { firma = (img, t.inicio, t.fin) }
+            }
+        } else if R.tituloVisible(r.titulo), let t = R.tramoTitulo(total: total, finGancho: gancho?.2), let img = TextosCamara.titulo(r) {
             titulo = (img, t.inicio, t.fin)
         }
         let ps = R.palabrasEnVideo(r.voz?.palabras ?? [], total: total)
-        return PlanCamara(gancho: gancho, titulo: titulo, palabras: ps)
+        return PlanCamara(gancho: gancho, titulo: titulo, portada: portada, firma: firma, palabras: ps)
     }
 
     /// La línea de subtítulos del segundo `t` (las palabras ya dichas a la vista; las que faltan guardan su lugar).
@@ -284,7 +321,7 @@ enum TextosCamara {
         return a
     }
 
-    private static func imagen(_ dibujar: (CGContext) -> Void) -> CIImage? {
+    static func imagen(_ dibujar: (CGContext) -> Void) -> CIImage? {
         let fmt = UIGraphicsImageRendererFormat()
         fmt.scale = 1
         fmt.opaque = false
@@ -337,7 +374,7 @@ enum TextosCamara {
         let t = r.titulo
         let chica = t.chica.trimmingCharacters(in: .whitespaces).isEmpty ? R.lineaChica(numero: r.numero, fecha: r.creado) : t.chica.uppercased()
         switch t.plantilla {
-        case .sinTitulo:
+        case .sinTitulo, .editorial:   // la Editorial pinta su portada y su firma aparte (EditorialCamara)
             return nil
         case .postal:
             // Palabra grande en serif + palabra en cursiva + una línea chica (videos de referencia de Juan).
@@ -375,29 +412,22 @@ enum TextosCamara {
 
 // MARK: - El compositor
 
-/// Una toma en la línea del video: de qué pista sale, cómo viene girada (video) o qué foto pinta.
-final class InstruccionCamara: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
+/// Una toma puesta en la línea del video: de qué pista sale, cómo viene girada (video) o qué foto pinta, y todo su tiempo.
+final class CapaCamara: @unchecked Sendable {
     enum Fuente { case video(CamaraReglas.Giro), foto(URL) }
 
-    let timeRange: CMTimeRange
-    let enablePostProcessing = false
-    let containsTweening = true
-    let requiredSourceTrackIDs: [NSValue]?
-    let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
+    let rango: CMTimeRange
     let pista: CMPersistentTrackID
     let fuente: Fuente
     let revelado: ReveladoCamara.Plan
-    let plan: PlanCamara
     private var foto: CIImage?
     private let candado = NSLock()
 
-    init(rango: CMTimeRange, pista: CMPersistentTrackID, fuente: Fuente, revelado: ReveladoCamara.Plan, plan: PlanCamara) {
-        timeRange = rango
+    init(rango: CMTimeRange, pista: CMPersistentTrackID, fuente: Fuente, revelado: ReveladoCamara.Plan) {
+        self.rango = rango
         self.pista = pista
         self.fuente = fuente
         self.revelado = revelado
-        self.plan = plan
-        if case .video = fuente { requiredSourceTrackIDs = [NSNumber(value: pista)] } else { requiredSourceTrackIDs = [] }
     }
 
     /// La foto, leída una vez y reducida (lado largo de 2400 px: alcanza para 1080 × 1920 con el acercamiento).
@@ -406,6 +436,27 @@ final class InstruccionCamara: NSObject, AVVideoCompositionInstructionProtocol, 
         candado.lock(); defer { candado.unlock() }
         if foto == nil, let cg = CamaraImagen.reducida(u, lado: 2400) { foto = CIImage(cgImage: cg) }
         return foto
+    }
+}
+
+/// Un tramo del video: una toma, o dos mientras una se funde en la otra.
+final class InstruccionCamara: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
+    let timeRange: CMTimeRange
+    let enablePostProcessing = false
+    let containsTweening = true
+    let requiredSourceTrackIDs: [NSValue]?
+    let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
+    let capas: [CapaCamara]
+    let plan: PlanCamara
+
+    init(rango: CMTimeRange, capas: [CapaCamara], plan: PlanCamara) {
+        timeRange = rango
+        self.capas = capas
+        self.plan = plan
+        requiredSourceTrackIDs = capas.compactMap { c -> NSValue? in
+            if case .video = c.fuente { return NSNumber(value: c.pista) }
+            return nil
+        }
     }
 }
 
@@ -445,21 +496,33 @@ final class CompositorCamara: NSObject, AVVideoCompositing, @unchecked Sendable 
 
     private func cuadro(_ p: AVAsynchronousVideoCompositionRequest, _ ins: InstruccionCamara) -> CIImage {
         let t = p.compositionTime.seconds
-        let local = max(0, t - ins.timeRange.start.seconds)
-        let negro = CIImage(color: .black).cropped(to: lienzo)
-        var base = negro
-        switch ins.fuente {
-        case .video(let g):
-            if let px = p.sourceFrame(byTrackID: ins.pista) { base = encuadrar(CIImage(cvPixelBuffer: px).oriented(orientacion(g)), zoom: 1) }
-        case .foto:
-            if let f = ins.imagenFoto() { base = encuadrar(f, zoom: R.zoomFoto(t: local, duracion: ins.timeRange.duration.seconds)) }
+        var img = CIImage(color: .black).cropped(to: lienzo)
+        for (k, c) in ins.capas.enumerated() {
+            let toma = revelar(p, c, t)
+            // La segunda capa es la toma que entra: se funde encima de la que sale.
+            let mezcla = k == 0 ? 1 : R.suave((t - ins.timeRange.start.seconds) / max(0.01, ins.timeRange.duration.seconds))
+            img = mezcla >= 1 ? toma : EditorialCamara.alfa(toma, mezcla).composited(over: img)
         }
-        var img = ReveladoCamara.aplicar(base.composited(over: negro), ins.revelado, marco: lienzo, cuadro: Int(t * Double(R.cuadros)))
         let plan = ins.plan
         if let g = plan.gancho, t >= g.inicio, t < g.fin { img = g.imagen.composited(over: img) }
         if let s = plan.subtitulo(en: t) { img = s.composited(over: img) }
         if let ti = plan.titulo, t >= ti.inicio, t < ti.fin { img = ti.imagen.composited(over: img) }
+        if let po = plan.portada, t < po.fin { img = EditorialCamara.alfa(po.imagen, R.opacidadPortada(t, inicio: po.inicio, fin: po.fin)).composited(over: img) }
+        if let f = plan.firma, t >= f.inicio { img = EditorialCamara.alfa(f.imagen, R.opacidadFirma(t, inicio: f.inicio, fin: f.fin)).composited(over: img) }
         return img.cropped(to: lienzo)
+    }
+
+    /// Una toma encuadrada y con su look, en el segundo `t` del video.
+    private func revelar(_ p: AVAsynchronousVideoCompositionRequest, _ c: CapaCamara, _ t: Double) -> CIImage {
+        let negro = CIImage(color: .black).cropped(to: lienzo)
+        var base = negro
+        switch c.fuente {
+        case .video(let g):
+            if let px = p.sourceFrame(byTrackID: c.pista) { base = encuadrar(CIImage(cvPixelBuffer: px).oriented(orientacion(g)), zoom: 1) }
+        case .foto:
+            if let f = c.imagenFoto() { base = encuadrar(f, zoom: R.zoomFoto(t: max(0, t - c.rango.start.seconds), duracion: c.rango.duration.seconds)) }
+        }
+        return ReveladoCamara.aplicar(base.composited(over: negro), c.revelado, marco: lienzo, cuadro: Int(t * Double(R.cuadros)))
     }
 
     private func orientacion(_ g: R.Giro) -> CGImagePropertyOrientation {

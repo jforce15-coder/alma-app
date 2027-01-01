@@ -60,7 +60,7 @@ enum RecopiladoReglas {
     static func numero(_ elegidos: [UUID], _ id: UUID) -> Int? { elegidos.firstIndex(of: id).map { $0 + 1 } }
 
     /// «Armar» se enciende con 2 a 20 Moments.
-    static func puedeArmar(_ elegidos: [UUID]) -> Bool { (minimo...maximo).contains(elegidos.count) }
+    static func puedeArmar(_ elegidos: [UUID], minimo: Int = RecopiladoReglas.minimo) -> Bool { (minimo...maximo).contains(elegidos.count) }
 
     /// Los escogidos, en el orden en que se tocaron (los que ya no existen se saltan).
     static func enOrden(_ elegidos: [UUID], de todos: [Elegible]) -> [Elegible] {
@@ -84,6 +84,7 @@ enum RecopiladoReglas {
             // Un Moment sin color encima lo sigue diciendo (y su luz); la grabación base se queda en su rollo.
             t.neutro = $0.toma.neutro
             t.medida = $0.toma.medida
+            t.zona = $0.toma.zona
             return t
         }
         return r
