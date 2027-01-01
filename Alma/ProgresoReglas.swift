@@ -96,9 +96,10 @@ enum ProgresoReglas {
         var tramite: Tramite? = nil
     }
 
-    // MARK: - La línea del trámite (Hub Decisión 124; Juan, 18-dic-2026, banco «Trámite en la isla»)
+    // MARK: - La línea del trámite (Hub Decisión 124; Juan, 29-dic-2026, banco «Trámite en la isla»)
 
-    /// Juan eligió la A · píldora y, al tocarla, todos los pasos con el MISMO estilo de la línea de Progreso: un punto por
+    /// Juan eligió la B · Línea de pasos (antes, el 18-dic, la píldora): en la pantalla bloqueada, los pasos con sus palabras
+    /// (renglonesTramite) en vez de la barra. Donde solo caben puntos, el MISMO estilo de la línea de Progreso: un punto por
     /// paso (no los 7 de un pedido), el mini universo del de Los 4 que lo hace, el que trabaja grande, lila = te toca a ti,
     /// rojo = atorado, aro tenue = por venir. El estado, el rol y cuál trabaja ahora los decide el Hub
     /// (tramiteVista_, tramitePasoRol_ y progresoTramiteTrabaja_); aquí solo se leen. Este lector vive aquí y no en
@@ -123,13 +124,31 @@ enum ProgresoReglas {
         var abrir: String = ""
     }
     /// Un paso en la Actividad en vivo: una letra (l listo · w trabaja ahora · 4 Los 4 por venir · t te toca · a atorado)
-    /// y el rol. Sin texto: la
-    /// Actividad pesa poco (4 KB de Apple).
+    /// y el rol. t es el paso en pocas palabras (34 letras, lo corta el Hub): solo va el del trámite que se ve, porque la
+    /// Actividad pesa poco (4 KB de Apple). Opcional: con un Hub o una Actividad de antes no llega y se ven los puntos.
     struct PasoIsla: Codable, Hashable {
         var e: String
         var r: Int
+        var t: String? = nil
     }
     static let pasosIslaMax = 8
+    static let pasoTextoMax = 34
+
+    /// Un renglón de la lista de pasos en la pantalla bloqueada: su punto, sus palabras y si es el de ahora.
+    struct RenglonTramite: Equatable {
+        var punto: PuntoTramite
+        var texto: String
+        var ahora: Bool
+    }
+    /// Cuántos pasos caben en la tarjeta (Apple la corta a 160 pt): 4, o 2 si abajo va su botón.
+    static func renglonesMax(conBoton: Bool) -> Int { conBoton ? 2 : 4 }
+    /// Los pasos que se leen en la tarjeta, siempre con el de ahora y, si cabe, el de antes. Vacío si falta alguna palabra.
+    static func renglonesTramite(_ p: [PasoIsla], max m: Int) -> [RenglonTramite] {
+        guard m > 0, !p.isEmpty, p.allSatisfy({ !($0.t ?? "").isEmpty }) else { return [] }
+        let k = p.firstIndex { $0.e != "l" } ?? p.count - 1
+        let desde = Swift.max(0, Swift.min(p.count - m, k - (m > 2 ? 1 : 0))), q = puntosTramite(p)
+        return (desde ..< Swift.min(p.count, desde + m)).map { RenglonTramite(punto: q[$0], texto: p[$0].t ?? "", ahora: $0 == k && p[$0].e != "l") }
+    }
     /// El rojo de «Atorado» y el lila de «Te toca a ti» (los de alma/progreso.html: --mal y --lila).
     static let rojo: UInt32 = 0xB03A2E
     static let lila: UInt32 = 0x5E4B8B
@@ -205,6 +224,8 @@ enum ProgresoReglas {
         var pasos: [PasoIsla] = []
         var hechos: Int = 0
         var total: Int = 0
+        /// Lo puso el Hub solo porque se mueve (nadie tocó «Fijar en la Isla»): no dice «Fijo».
+        var auto: Bool = false
     }
 
     struct Lista: Equatable {
@@ -280,10 +301,10 @@ enum ProgresoReglas {
         let fij: [Fijado] = (j["fijados"] as? [[String: Any]] ?? []).compactMap { f in
             guard let e = etapa(f["etapa"] as? [String: Any]), !texto(f, "id").isEmpty else { return nil }
             let ps: [PasoIsla] = (f["pasos"] as? [[String: Any]] ?? []).compactMap { x in
-                let le = texto(x, "e"); return ["l", "w", "4", "t", "a"].contains(le) ? PasoIsla(e: le, r: rolIndice(texto(x, "r"))) : nil
+                let le = texto(x, "e"); return ["l", "w", "4", "t", "a"].contains(le) ? PasoIsla(e: le, r: rolIndice(texto(x, "r")), t: texto(x, "t").isEmpty ? nil : ActividadReglas.limpio(texto(x, "t"), max: pasoTextoMax)) : nil
             }
             return Fijado(id: texto(f, "id"), corto: texto(f, "corto"), etapa: e, quitarEn: fecha(numero(f, "quitar_en")),
-                          pasos: Array(ps.prefix(pasosIslaMax)), hechos: Int(numero(f, "hechos")), total: Int(numero(f, "total")))
+                          pasos: Array(ps.prefix(pasosIslaMax)), hechos: Int(numero(f, "hechos")), total: Int(numero(f, "total")), auto: f["auto"] as? Bool ?? false)
         }
         var rolDe: [String: String] = [:], nombreDe: [String: String] = [:]
         for x in j["etapas"] as? [[String: Any]] ?? [] { rolDe[texto(x, "k")] = texto(x, "rol"); nombreDe[texto(x, "k")] = texto(x, "t") }
@@ -427,6 +448,8 @@ enum ProgresoReglas {
             var desvio: Bool
             /// La línea de un trámite (Hub Decisión 124). Opcional: una Actividad de antes (sin pasos) se sigue leyendo.
             var pasos: [PasoIsla]? = nil
+            /// Lo fijó la persona («Fijo» en la pantalla bloqueada). Opcional, por lo mismo.
+            var fijo: Bool? = nil
         }
         var items: [Item]
         var turno: Int
@@ -445,9 +468,11 @@ enum ProgresoReglas {
         let l = Array(vivos(f, ahora: ahora).prefix(maxIsla))
         guard !l.isEmpty else { return nil }
         let k = turno(l.count, ahora: ahora), x = l[k], rol = rolIndice(x.etapa.rol)
+        // Las palabras de los pasos, solo las del que se ve (4 KB de Apple).
+        let pasos: (Fijado) -> [PasoIsla]? = { f in f.pasos.isEmpty ? nil : f.id == x.id ? f.pasos : f.pasos.map { PasoIsla(e: $0.e, r: $0.r) } }
         let items = l.map { Isla.Item(id: $0.id, corto: ActividadReglas.limpio($0.corto, max: 24), etapa: ActividadReglas.limpio($0.etapa.t, max: 24),
                                       quien: $0.etapa.quien, rol: rolIndice($0.etapa.rol), n: $0.etapa.n, tono: $0.etapa.tono,
-                                      hecho: $0.etapa.hecho, desvio: $0.etapa.desvio, pasos: $0.pasos.isEmpty ? nil : $0.pasos) }
+                                      hecho: $0.etapa.hecho, desvio: $0.etapa.desvio, pasos: pasos($0), fijo: $0.pasos.isEmpty ? nil : !$0.auto) }
         var e = ActividadReglas.Estado(titulo: ActividadReglas.limpio(x.corto, max: ActividadReglas.tituloMax),
                                        linea: ActividadReglas.limpio("\(x.etapa.quien) · \(x.etapa.t)" + (l.count > 1 ? "  \(k + 1)/\(l.count)" : "")),
                                        color: color(rol))
@@ -457,6 +482,8 @@ enum ProgresoReglas {
             // Un trámite: el anillo cuenta SUS pasos y, si se atoró, la isla va en rojo (Hub Decisión 124).
             e.total = x.total > 0 ? x.total : x.pasos.count
             e.hechos = max(0, min(e.total, x.hechos))
+            // «Paso 3 de 5 · Navegador»; en «Te toca a ti» no hay de quién más.
+            e.linea = ActividadReglas.limpio((x.etapa.tono == "decision" ? x.etapa.t : "\(x.etapa.t) · \(x.etapa.quien)") + (l.count > 1 ? "  \(k + 1)/\(l.count)" : ""))
             if x.etapa.tono == "detenido" { e.color = rojo }
         }
         e.listo = l.allSatisfy { $0.etapa.hecho }
