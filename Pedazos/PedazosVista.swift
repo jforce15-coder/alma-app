@@ -175,7 +175,7 @@ struct PedazosVista: View {
 
     private func tarjeta<C: View>(_ titulo: String, @ViewBuilder _ contenido: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(titulo).font(Tema.letra(TemaReglas.etiqueta)).textCase(.uppercase).foregroundStyle(tinta.suave)
+            Text(titulo).font(Tema.rotulo()).textCase(.uppercase).foregroundStyle(tinta.suave)
             contenido()
         }
         .padding(16)

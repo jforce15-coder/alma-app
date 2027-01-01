@@ -186,8 +186,9 @@ enum WColor {
 }
 
 enum WTipo {
-    static func serif(_ t: CGFloat, _ w: Font.Weight = .regular) -> Font { .custom("Cormorant Garamond", size: t, relativeTo: .largeTitle).weight(w) }
-    static func sans(_ t: CGFloat, _ w: Font.Weight = .regular) -> Font { .custom("Montserrat", size: t, relativeTo: .body).weight(w) }
+    static func serif(_ t: CGFloat) -> Font { Tema.titular(t, relativo: .largeTitle) }
+    static func numero(_ t: CGFloat) -> Font { Tema.numero(t, relativo: .largeTitle) }
+    static func sans(_ t: CGFloat, _ w: Font.Weight = .regular) -> Font { .custom(TemaReglas.letraTexto, size: t, relativeTo: .body).weight(w) }
 }
 
 // MARK: - Piezas
@@ -208,7 +209,7 @@ struct TarjetaWearable: View {
                         estado
                     }
                     Spacer(minLength: 6)
-                    if let b = w.bateria { Text("\(b) %").font(WTipo.serif(24, .medium)).monospacedDigit() }
+                    if let b = w.bateria { Text("\(b) %").font(WTipo.numero(24)).monospacedDigit() }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
@@ -217,8 +218,8 @@ struct TarjetaWearable: View {
                         Text(w.nombre).font(WTipo.sans(14.5, .semibold)).lineLimit(1)
                         if let b = w.bateria {
                             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                Text("\(b)").font(WTipo.serif(36, .medium)).monospacedDigit()
-                                Text("%").font(WTipo.serif(18))
+                                Text("\(b)").font(WTipo.numero(36)).monospacedDigit()
+                                Text("%").font(WTipo.numero(18))
                                 if w.cargando { Image(systemName: "bolt.fill").font(.system(size: 11)).foregroundStyle(Tinta.peach) }
                             }
                         } else {
@@ -322,7 +323,7 @@ struct WGrupo<C: View>: View {
     @ViewBuilder let contenido: () -> C
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let titulo { Text(titulo.uppercased()).tracking(1.4).font(WTipo.sans(11, .semibold)).foregroundStyle(WColor.suave).padding(.horizontal, 16) }
+            if let titulo { Text(titulo.uppercased()).tracking(1.4).font(Tema.rotulo(11)).foregroundStyle(WColor.suave).padding(.horizontal, 16) }
             VStack(spacing: 0) { contenido() }
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(WColor.tarjeta))
             if let pie { Text(pie).font(WTipo.sans(12)).foregroundStyle(WColor.suave).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16) }
@@ -489,7 +490,7 @@ struct CabezaDetalle<Dibujo: View>: View {
                 Circle().fill(conectado ? WColor.verde : WColor.suave.opacity(0.5)).frame(width: 7, height: 7)
                 Text(estado).font(WTipo.sans(12.5)).foregroundStyle(WColor.suave)
             }
-            Text(WearablesReglas.bateria(bateria, cargando: cargando)).font(bateria == nil ? WTipo.sans(13) : WTipo.serif(28, .medium))
+            Text(WearablesReglas.bateria(bateria, cargando: cargando)).font(bateria == nil ? WTipo.sans(13) : WTipo.numero(28))
                 .foregroundStyle(bateria == nil ? WColor.suave : (WearablesReglas.bajo(bateria) ? WColor.rojo : WColor.tinta))
         }
         .frame(maxWidth: .infinity).padding(.top, 10)

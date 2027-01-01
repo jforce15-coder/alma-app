@@ -194,7 +194,7 @@ struct AudioLlamadaVista: View {
                 }.padding(.top, 14)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Audio de")
-                    Text("la llamada").italic()
+                    Text("la llamada")
                 }.font(Tipo.serif(40)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
                 Text("Elige por dónde te oye Alma y por dónde la oyes tú. Se recuerda para las próximas llamadas.")
                     .font(Tipo.sans(13)).foregroundStyle(Tinta.suave).fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)

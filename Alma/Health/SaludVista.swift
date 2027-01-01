@@ -111,7 +111,7 @@ struct SaludVista: View {
             Spacer()
             Text("HEALTH").tracking(3.5).accessibilityAddTraits(.isHeader)
         }
-        .font(Tipo.sans(11, .medium))
+        .font(Tema.rotulo(11))
         .frame(height: CGFloat(SaludPortadaReglas.firma) - 4)
     }
 
@@ -143,8 +143,13 @@ enum Tinta {
 }
 
 enum Tipo {
-    static func serif(_ t: CGFloat, _ w: Font.Weight = .regular) -> Font { .custom("Cormorant Garamond", size: t).weight(w) }
-    static func sans(_ t: CGFloat, _ w: Font.Weight = .regular) -> Font { .custom("Montserrat", size: t).weight(w) }
+    /// Un título (la letra del logo; el nombre viene de cuando era con serifa). Un número grande: numero.
+    static func serif(_ t: CGFloat) -> Font { Tema.titular(t) }
+    static func numero(_ t: CGFloat) -> Font { Tema.numero(t) }
+    /// La forma de antes de pedir un número grande. Solo quedan las líneas de Health que cambian los PR #540, #543 y #547 (así
+    /// no chocan): al unirse, pasan a numero y esta se borra.
+    static func serif(_ t: CGFloat, _ deAntes: Font.Weight) -> Font { Tema.numero(t) }
+    static func sans(_ t: CGFloat, _ w: Font.Weight = .regular) -> Font { .custom(TemaReglas.letraTexto, size: t).weight(w) }
 }
 
 enum Formato {
@@ -259,7 +264,7 @@ struct Titulo: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(a)
-            Text(b).italic()
+            Text(b)
         }
         .font(Tipo.serif(min(58, max(42, UIScreen.main.bounds.width * 0.116))))
         .lineSpacing(-4)
@@ -278,7 +283,7 @@ struct Etiqueta: View {
             if punto { Circle().fill(Tinta.peach).frame(width: 6, height: 6) }
             Text(t.uppercased()).tracking(1.7)
         }
-        .font(Tipo.sans(10.5, .medium))
+        .font(Tema.rotulo(10.5))
         .foregroundStyle(color ?? (esquema == .dark ? Color.white.opacity(0.72) : Tinta.suave))
     }
 }
@@ -331,7 +336,7 @@ struct Chip: View {
     let t: String; let claro: Bool
     init(_ t: String, claro: Bool) { self.t = t; self.claro = claro }
     var body: some View {
-        Text(t.uppercased()).tracking(1.5).font(Tipo.sans(11, .semibold))
+        Text(t.uppercased()).tracking(1.5).font(Tema.rotulo(11))
             .padding(.horizontal, 16).frame(height: 38)
             .background(Capsule().fill(claro ? Tinta.tinta.opacity(0.08) : Tinta.tinta))
             .foregroundStyle(claro ? Tinta.suave : Color(hex: 0xF7F1EA))
@@ -350,7 +355,7 @@ struct PildoraDibujo: View {
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(Tinta.peach).frame(width: 7, height: 7)
-            Text(t.uppercased()).tracking(2.4).font(Tipo.sans(12, .semibold))
+            Text(t.uppercased()).tracking(2.4).font(Tema.rotulo(12))
         }
         .padding(.leading, 22).padding(.trailing, 26).frame(height: 54)
         .background(Capsule().fill(Tinta.tinta)).foregroundStyle(Color(hex: 0xF7F1EA))
@@ -441,11 +446,11 @@ struct FilaSesion: View {
         let hoy = Calendar.current.component(.weekday, from: Date()) - 1
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(x.tipo).font(Tipo.serif(21, .medium))
+                Text(x.tipo).font(Tipo.serif(21))
                 Text("\(SemanaDeporte.dias[(hoy - 6 + x.dia + 7) % 7]) · \(Int(x.min)) min").font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
             }
             Spacer()
-            Text("\(Int(x.kcal))").font(Tipo.serif(21, .medium)) + Text(" kcal").font(Tipo.sans(11)).foregroundColor(Tinta.suave)
+            Text("\(Int(x.kcal))").font(Tipo.numero(21)) + Text(" kcal").font(Tipo.sans(11)).foregroundColor(Tinta.suave)
         }
         .padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(Tinta.tinta.opacity(0.08)).frame(height: 1) }
@@ -486,7 +491,7 @@ struct DetalleVista: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Etiqueta(Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "es"))))
-                    (Text(i.t1) + Text(i.t2).italic()).font(Tipo.serif(40)).padding(.top, 6)
+                    (Text(i.t1) + Text(i.t2)).font(Tipo.serif(40)).padding(.top, 6)
                     contenido(i)
                 }
                 .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 30)
@@ -655,7 +660,7 @@ struct Tres: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(v.enumerated()), id: \.offset) { i, x in
-                VStack(spacing: 2) { Text(x.0).font(Tipo.serif(28, .medium)); Text(x.1).font(Tipo.sans(11)).foregroundStyle(Tinta.suave) }
+                VStack(spacing: 2) { Text(x.0).font(Tipo.numero(28)); Text(x.1).font(Tipo.sans(11)).foregroundStyle(Tinta.suave) }
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
                 if i < v.count - 1 { Rectangle().fill(Tinta.tinta.opacity(0.07)).frame(width: 1) }
             }
@@ -699,7 +704,7 @@ struct AjustesAnillo: View {
                 if let img = Foto.imagen("cap-anillo") { Image(uiImage: img).resizable().scaledToFill().frame(height: 200).frame(maxWidth: .infinity).clipped().padding(.horizontal, -24) }
                 Etiqueta("Tu anillo").padding(.top, 8)
                 Text(m.nombreAnillo.isEmpty ? "Anillo" : m.nombreAnillo).font(Tipo.serif(40))
-                Fila("Batería", m.cargando ? "Cargando" : "Conectado") { Text(m.bateria.map { "\($0) %" } ?? "—").font(Tipo.serif(24, .medium)) }
+                Fila("Batería", m.cargando ? "Cargando" : "Conectado") { Text(m.bateria.map { "\($0) %" } ?? "—").font(Tipo.numero(24)) }
                 Fila("Medir el ritmo solo", "Lo guarda el anillo: es el mismo ajuste que en QRing") {
                     Toggle("", isOn: $m.auto).labelsHidden().tint(Tinta.tinta).onChange(of: m.auto) { _, _ in m.guardarRitmo() }
                 }
@@ -741,7 +746,7 @@ struct BotonClaro: View {
     let t: String; var rojo = false; let accion: () -> Void
     init(_ t: String, rojo: Bool = false, _ accion: @escaping () -> Void) { self.t = t; self.rojo = rojo; self.accion = accion }
     var body: some View {
-        Text(t.uppercased()).tracking(1.9).font(Tipo.sans(12, .semibold))
+        Text(t.uppercased()).tracking(1.9).font(Tema.rotulo(12))
             .frame(maxWidth: .infinity).frame(height: 52)
             .background(Capsule().fill(.white)).foregroundStyle(rojo ? Color(hex: 0xB5624E) : Tinta.tinta)
             .boton(accion)
@@ -786,13 +791,13 @@ struct ConexionVista: View {
             .frame(maxWidth: 340, minHeight: 130, alignment: .top)
             VStack(spacing: 8) {
                 ForEach(m.encontrados) { e in
-                    HStack { Text(e.nombre).font(Tipo.serif(20, .medium)); Spacer(); Text(e.detalle).font(Tipo.sans(12)).foregroundStyle(Tinta.suave) }
+                    HStack { Text(e.nombre).font(Tipo.serif(20)); Spacer(); Text(e.detalle).font(Tipo.sans(12)).foregroundStyle(Tinta.suave) }
                         .padding(.horizontal, 18).padding(.vertical, 15).background(RoundedRectangle(cornerRadius: 18).fill(.white))
                         .boton { m.elegir(e) }
                 }
             }.frame(maxWidth: 380).padding(.top, 10)
             if m.pasoConexion == 0 || m.pasoConexion == 4 {
-                Text(m.pasoConexion == 4 ? "LISTO" : "BUSCAR MI ANILLO").tracking(1.9).font(Tipo.sans(12, .semibold))
+                Text(m.pasoConexion == 4 ? "LISTO" : "BUSCAR MI ANILLO").tracking(1.9).font(Tema.rotulo(12))
                     .frame(maxWidth: 380).frame(height: 54).background(Capsule().fill(Tinta.tinta)).foregroundStyle(Color(hex: 0xF7F1EA))
                     .boton { if m.pasoConexion == 4 { Portal.shared.pasar(tono: .claro) { cerrar() } } else { m.buscar() } }
                     .padding(.top, 14)
@@ -829,7 +834,7 @@ struct RespiraVista: View {
                 RocaAlma(diametro: RocaTokens.Tam.salud)
                     .scaleEffect(escala).padding(.bottom, 36)
                 Text(fase.0).font(Tipo.serif(44)).contentTransition(.opacity)
-                Text(fase.1.uppercased()).tracking(2.6).font(Tipo.sans(13)).opacity(0.85).padding(.top, 10)
+                Text(fase.1.uppercased()).tracking(2.6).font(Tema.rotulo(13)).opacity(0.85).padding(.top, 10)
             }.foregroundStyle(Color(hex: 0xFBF6F0))
             VStack {
                 HStack {

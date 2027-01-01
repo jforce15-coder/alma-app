@@ -142,11 +142,12 @@ targets:
         LSRequiresIPhoneOS: true
         # La llave del SDK de Google Maps (MapaGoogle.swift): el robot la pone al compilar desde el secreto GOOGLE_MAPS_IOS_KEY.
         GoogleMapsKey: $(GOOGLE_MAPS_IOS_KEY)
-        # Las letras de Alma (Health nativo): Cormorant Garamond y Montserrat, dentro de la app
+        # La letra de Alma: Montserrat, la del logo. AlmaRotulos es la misma, con la A sin su puente (Λ) en las palabras en
+        # mayúsculas (TemaReglas.aDeTitulos).
         UIAppFonts:
-          - CormorantGaramond.ttf
-          - CormorantGaramond-Italic.ttf
           - Montserrat.ttf
+          - AlmaRotulos-Regular.ttf
+          - AlmaRotulos-Medium.ttf
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
           UIColorName: Fondo

@@ -40,7 +40,7 @@ struct TarjetaVozVista: View {
             HStack(spacing: 7) {
                 Circle().fill(Color.almaCoral).frame(width: 6, height: 6)
                 Text(t.etiqueta.isEmpty ? TarjetaVozVista.nombre(t.tipo) : t.etiqueta).textCase(.uppercase).tracking(2.6)
-                    .font(.custom("Montserrat", size: 10).weight(.semibold)).foregroundStyle(gris).lineLimit(1)
+                    .font(Tema.rotulo(10)).foregroundStyle(gris).lineLimit(1)
             }
             if t.tipo == "apartamento", let u = URL(string: t.foto), !t.foto.isEmpty {
                 // La foto borrosa (Hub Decisión 195): la copia de la última vez ya, y la de verdad encima con un fundido.
@@ -56,16 +56,16 @@ struct TarjetaVozVista: View {
             if !t.datos.isEmpty { datos }
             if let p = t.promesas.first {
                 Text("Promesa abierta: " + (detalle ? t.promesas.joined(separator: " · ") : p))
-                    .font(.custom("Montserrat", size: 12)).foregroundStyle(Color(red: 0.435, green: 0.322, blue: 0.063))
+                    .font(.custom(TemaReglas.letraTexto, size: 12)).foregroundStyle(Color(red: 0.435, green: 0.322, blue: 0.063))
                     .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.961, green: 0.902, blue: 0.749)))
             }
             if detalle && !t.detalle.isEmpty {
                 Divider()
-                ForEach(t.detalle, id: \.self) { Text($0).font(.custom("Montserrat", size: 12)).foregroundStyle(tinta) }
+                ForEach(t.detalle, id: \.self) { Text($0).font(.custom(TemaReglas.letraTexto, size: 12)).foregroundStyle(tinta) }
             }
             Text(detalle ? "Toca para ver menos · la llamada sigue" : "Toca para ver más")
-                .font(.custom("Montserrat", size: 10.5)).foregroundStyle(gris.opacity(0.85)).frame(maxWidth: .infinity)
+                .font(.custom(TemaReglas.letraTexto, size: 10.5)).foregroundStyle(gris.opacity(0.85)).frame(maxWidth: .infinity)
         }
     }
 
@@ -76,7 +76,7 @@ struct TarjetaVozVista: View {
         if !sn.destacado.isEmpty {
             HStack(alignment: .top, spacing: 8) {
                 Destello().fill(Color.almaCoral).frame(width: 13, height: 13).padding(.top, 2)
-                Text(sn.destacado).font(.custom("Montserrat", size: 12.5).weight(.medium)).foregroundStyle(tinta).fixedSize(horizontal: false, vertical: true)
+                Text(sn.destacado).font(.custom(TemaReglas.letraTexto, size: 12.5).weight(.medium)).foregroundStyle(tinta).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 14).fill(TarjetaVozVista.fondo(sn.destacadoTono)))
@@ -84,9 +84,9 @@ struct TarjetaVozVista: View {
         if !sn.experiencia.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Experiencia: " + sn.experiencia).font(.custom("Montserrat", size: 12.5).weight(.semibold)).foregroundStyle(tinta)
+                    Text("Experiencia: " + sn.experiencia).font(.custom(TemaReglas.letraTexto, size: 12.5).weight(.semibold)).foregroundStyle(tinta)
                     Spacer(minLength: 6)
-                    if !sn.riesgo.isEmpty { Text("Riesgo de reseña · " + sn.riesgo).font(.custom("Montserrat", size: 10.5).weight(.semibold)).foregroundStyle(gris) }
+                    if !sn.riesgo.isEmpty { Text("Riesgo de reseña · " + sn.riesgo).font(.custom(TemaReglas.letraTexto, size: 10.5).weight(.semibold)).foregroundStyle(gris) }
                 }
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
@@ -97,13 +97,13 @@ struct TarjetaVozVista: View {
                 }
                 .frame(height: 12)
                 .accessibilityElement().accessibilityLabel("Experiencia " + sn.experiencia + (sn.riesgo.isEmpty ? "" : ", riesgo de mala reseña " + sn.riesgo))
-                if !sn.porque.isEmpty { Text(sn.porque).font(.custom("Montserrat", size: 11.5)).foregroundStyle(gris) }
+                if !sn.porque.isEmpty { Text(sn.porque).font(.custom(TemaReglas.letraTexto, size: 11.5)).foregroundStyle(gris) }
             }
         }
         if detalle {
-            if !sn.problema.isEmpty { Text("Problema: " + sn.problema).font(.custom("Montserrat", size: 12).weight(.semibold)).foregroundStyle(tinta) }
-            if !sn.molesta.isEmpty { Text("Le molesta: " + sn.molesta.joined(separator: " · ")).font(.custom("Montserrat", size: 12)).foregroundStyle(tinta) }
-            if !sn.feliz.isEmpty { Text("Lo tiene feliz: " + sn.feliz.joined(separator: " · ")).font(.custom("Montserrat", size: 12)).foregroundStyle(tinta) }
+            if !sn.problema.isEmpty { Text("Problema: " + sn.problema).font(.custom(TemaReglas.letraTexto, size: 12).weight(.semibold)).foregroundStyle(tinta) }
+            if !sn.molesta.isEmpty { Text("Le molesta: " + sn.molesta.joined(separator: " · ")).font(.custom(TemaReglas.letraTexto, size: 12)).foregroundStyle(tinta) }
+            if !sn.feliz.isEmpty { Text("Lo tiene feliz: " + sn.feliz.joined(separator: " · ")).font(.custom(TemaReglas.letraTexto, size: 12)).foregroundStyle(tinta) }
         }
     }
     static func fondo(_ tono: String) -> Color {
@@ -120,7 +120,7 @@ struct TarjetaVozVista: View {
             if !(t.tipo == "apartamento" && !t.foto.isEmpty) && t.tipo != "datos" {   // el tablero de datos (Hub #607) no tiene cara
                 ZStack {
                     Circle().fill(LinearGradient(colors: [Color(red: 0.79, green: 0.72, blue: 0.66), Color(red: 0.56, green: 0.50, blue: 0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Text(t.iniciales).font(.custom("Montserrat", size: 15).weight(.semibold)).foregroundStyle(.white)
+                    Text(t.iniciales).font(.custom(TemaReglas.letraTexto, size: 15).weight(.semibold)).foregroundStyle(.white)
                     if let u = URL(string: t.foto), !t.foto.isEmpty {
                         AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }.clipShape(Circle())
                     }
@@ -128,12 +128,12 @@ struct TarjetaVozVista: View {
                 .frame(width: 46, height: 46).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(t.titulo).font(.custom("Cormorant Garamond", size: 24)).foregroundStyle(tinta).lineLimit(1)
-                if !t.sub.isEmpty { Text(t.sub).font(.custom("Montserrat", size: 12)).foregroundStyle(gris).lineLimit(1) }
+                Text(t.titulo).font(Tema.titular(24)).foregroundStyle(tinta).lineLimit(1).minimumScaleFactor(0.75)
+                if !t.sub.isEmpty { Text(t.sub).font(.custom(TemaReglas.letraTexto, size: 12)).foregroundStyle(gris).lineLimit(1) }
             }
             Spacer(minLength: 0)
             if !t.chip.isEmpty {
-                Text(t.chip).font(.custom("Montserrat", size: 11).weight(.semibold)).lineLimit(1).fixedSize()
+                Text(t.chip).font(.custom(TemaReglas.letraTexto, size: 11).weight(.semibold)).lineLimit(1).fixedSize()
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .foregroundStyle(t.tono == "alerta" ? Color(red: 0.62, green: 0.2, blue: 0.15) : t.tono == "aviso" ? Color(red: 0.435, green: 0.322, blue: 0.063) : Color(red: 0.231, green: 0.4, blue: 0.569))
                     .background(Capsule().fill(t.tono == "alerta" ? Color(red: 0.949, green: 0.855, blue: 0.835) : t.tono == "aviso" ? Color(red: 0.961, green: 0.902, blue: 0.749) : Color(red: 0.91, green: 0.929, blue: 0.953)))
@@ -146,9 +146,9 @@ struct TarjetaVozVista: View {
             ForEach(Array(t.fechas.enumerated()), id: \.offset) { i, f in
                 if i > 0 { Rectangle().fill(borde).frame(width: 1) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(f.t).textCase(.uppercase).tracking(1.4).font(.custom("Montserrat", size: 10)).foregroundStyle(gris)
-                    Text(f.v.isEmpty ? "–" : f.v).font(.custom("Montserrat", size: 14).weight(.semibold)).foregroundStyle(tinta).lineLimit(1).minimumScaleFactor(0.8)
-                    if !f.d.isEmpty { Text(f.d).font(.custom("Montserrat", size: 11)).foregroundStyle(gris) }
+                    Text(f.t).textCase(.uppercase).tracking(1.4).font(Tema.rotulo(10)).foregroundStyle(gris)
+                    Text(f.v.isEmpty ? "–" : f.v).font(.custom(TemaReglas.letraTexto, size: 14).weight(.semibold)).foregroundStyle(tinta).lineLimit(1).minimumScaleFactor(0.8)
+                    if !f.d.isEmpty { Text(f.d).font(.custom(TemaReglas.letraTexto, size: 11)).foregroundStyle(gris) }
                 }
                 .padding(.horizontal, 11).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -162,8 +162,8 @@ struct TarjetaVozVista: View {
         return HStack {
             if !suyo { Spacer(minLength: 30) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(m.texto).font(.custom("Montserrat", size: 13)).foregroundStyle(m.de == "auto" ? gris : tinta)
-                Text([m.quien, m.hora].filter { !$0.isEmpty }.joined(separator: " · ")).font(.custom("Montserrat", size: 10)).foregroundStyle(gris)
+                Text(m.texto).font(.custom(TemaReglas.letraTexto, size: 13)).foregroundStyle(m.de == "auto" ? gris : tinta)
+                Text([m.quien, m.hora].filter { !$0.isEmpty }.joined(separator: " · ")).font(.custom(TemaReglas.letraTexto, size: 10)).foregroundStyle(gris)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 16).fill(suyo || m.de == "auto" ? Color.almaFondo : Color(red: 0.933, green: 0.945, blue: 0.957)))
@@ -174,13 +174,13 @@ struct TarjetaVozVista: View {
     /// La semana con los colores del calendario (glosario): azul reservado, amarillo consulta, rojo bloqueado, verde libre.
     private var semana: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Esta semana").textCase(.uppercase).tracking(1.4).font(.custom("Montserrat", size: 9.5)).foregroundStyle(gris)
+            Text("Esta semana").textCase(.uppercase).tracking(1.4).font(Tema.rotulo(9.5)).foregroundStyle(gris)
             HStack(spacing: 4) {
                 ForEach(Array(t.semana.enumerated()), id: \.offset) { _, d in
                     let c = TarjetaVozVista.color(d.estado)
                     VStack(spacing: 1) {
-                        Text(d.letra).font(.custom("Montserrat", size: 11).weight(.semibold))
-                        Text(String(d.n)).font(.custom("Montserrat", size: 9))
+                        Text(d.letra).font(.custom(TemaReglas.letraTexto, size: 11).weight(.semibold))
+                        Text(String(d.n)).font(.custom(TemaReglas.letraTexto, size: 9))
                     }
                     .foregroundStyle(c.1).frame(maxWidth: .infinity).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 8).fill(c.0))
@@ -195,7 +195,7 @@ struct TarjetaVozVista: View {
                         HStack(spacing: 5) { RoundedRectangle(cornerRadius: 3).fill(TarjetaVozVista.color(e).0).frame(width: 9, height: 9); Text(TarjetaVozVista.estadoTexto(e).capitalized) }
                     }
                 }
-                .font(.custom("Montserrat", size: 10.5)).foregroundStyle(gris)
+                .font(.custom(TemaReglas.letraTexto, size: 10.5)).foregroundStyle(gris)
             }
         }
     }
@@ -214,7 +214,7 @@ struct TarjetaVozVista: View {
         let lista = detalle ? t.datos : Array(t.datos.prefix(3))
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(lista, id: \.self) { x in
-                HStack(spacing: 6) { Circle().fill(Color(red: 0.576, green: 0.545, blue: 0.541)).frame(width: 4, height: 4); Text(x).font(.custom("Montserrat", size: 12)).foregroundStyle(tinta) }
+                HStack(spacing: 6) { Circle().fill(Color(red: 0.576, green: 0.545, blue: 0.541)).frame(width: 4, height: 4); Text(x).font(.custom(TemaReglas.letraTexto, size: 12)).foregroundStyle(tinta) }
             }
         }
     }
@@ -242,19 +242,19 @@ struct TarjetaVozVista: View {
     private func etiquetaBoton(_ icono: String, _ texto: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icono).font(.system(size: 15, weight: .medium))
-            if !texto.isEmpty { Text(texto).font(.custom("Montserrat", size: 13).weight(.semibold)).lineLimit(1) }
+            if !texto.isEmpty { Text(texto).font(.custom(TemaReglas.letraTexto, size: 13).weight(.semibold)).lineLimit(1) }
         }
         .padding(.horizontal, 16).frame(minHeight: 44)
     }
     /// «¿Cuelgo a Alma?»: con el sí cuelga y llama (o abre WhatsApp); con el no, la llamada sigue.
     private func confirmar(_ que: String) -> some View {
         VStack(spacing: 8) {
-            Text("¿Cuelgo a Alma?").font(.custom("Montserrat", size: 14).weight(.semibold)).foregroundStyle(tinta)
+            Text("¿Cuelgo a Alma?").font(.custom(TemaReglas.letraTexto, size: 14).weight(.semibold)).foregroundStyle(tinta)
             HStack(spacing: 8) {
-                Button { pregunta = nil; accion("toque") } label: { Text("No, sigue").font(.custom("Montserrat", size: 13).weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44) }
+                Button { pregunta = nil; accion("toque") } label: { Text("No, sigue").font(.custom(TemaReglas.letraTexto, size: 13).weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44) }
                     .buttonStyle(.plain).foregroundStyle(tinta).overlay(Capsule().stroke(borde, lineWidth: 1))
                 Button { pregunta = nil; accion(que) } label: {
-                    Text(que == "llamar" ? "Sí, cuelga y llama" : "Sí, abre WhatsApp").font(.custom("Montserrat", size: 13).weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                    Text(que == "llamar" ? "Sí, cuelga y llama" : "Sí, abre WhatsApp").font(.custom(TemaReglas.letraTexto, size: 13).weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain).foregroundStyle(.white).background(Capsule().fill(tinta))
             }

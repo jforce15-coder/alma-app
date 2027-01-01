@@ -845,7 +845,7 @@ struct EscaneoAvatar: View {
 
     /// Botón chico del cubo: blanco sobre la neblina, con 44 pt de alto para el dedo.
     private func chico(_ t: String, _ accion: @escaping () -> Void) -> some View {
-        Text(t.uppercased()).tracking(1.5).font(Tipo.sans(11, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+        Text(t.uppercased()).tracking(1.5).font(Tema.rotulo(11)).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 16).frame(height: 44)
             .background(Capsule().fill(Color.white)).foregroundStyle(Tinta.tinta)
             .boton(accion)

@@ -320,7 +320,7 @@ struct VozIDVista: View {
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Voice")
-                            Text("ID").italic()
+                            Text("ID")
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
                         Text("Alma platica con quien sea. Pero si en una llamada con ella alguien que no eres tú le pide enviar un mensaje, un enlace de pago o el código de una puerta, no lo hace: te pide que se lo escribas en el chat. Tu huella de voz se queda en este aparato.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
