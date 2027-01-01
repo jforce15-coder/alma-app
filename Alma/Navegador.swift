@@ -225,6 +225,7 @@ final class Navegador: NSObject, ObservableObject {
         if #available(iOS 16.4, *) { web.isInspectable = true }
         web.configuration.userContentController.add(PuenteDebil(puente), name: Puente.nombre)
         web.configuration.userContentController.add(PuenteDebil(self), name: "almaCampo")
+        LlaveAcceso.oir(web)
         // El detector de privacidad corre en el mundo de la app (la página no puede leerlo, llamarlo ni apagarlo) y solo dice qué hay
         // a la vista, nunca un valor.
         web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
@@ -250,6 +251,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Los scripts de cada página. Se vuelven a poner enteros cuando cambia lo oculto (WebKit no deja cambiar uno solo).
     private func ponerScripts(_ web: WKWebView, navegar: Bool, sesion: String? = nil) {
         web.configuration.userContentController.removeAllUserScripts()
+        LlaveAcceso.poner(en: web.configuration.userContentController)
         web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.scriptCampo, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if navegar {
             if let js = DormirReglas.jsDevolver(sesion) {

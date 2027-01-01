@@ -1911,6 +1911,45 @@ jobs:
           [ "$(awk '/private func completa\(_ rol/,/^}/' Alma/TeToca.swift | grep -c 'ignoresSafeArea(.keyboard)')" = 1 ] && grep -q 'ignoresSafeArea(.keyboard)' Alma/SesionesVista.swift && grep -q 'arrastre.isEnabled = m == .ventanita' Alma/TeToca.swift \
             || { echo "::error file=Alma/TeToca.swift::El teclado no encoge la página de Juan (ignoresSafeArea(.keyboard)) y el arrastre de la ventanita se apaga con la página grande."; exit 1; }
 
+      # Entrar sin la llave de acceso (Juan, 31-dic-2026): mientras la app no tenga el permiso de navegador, ninguna página de fuera
+      # cree que hay llaves de acceso. Lo decide solo LlaveAccesoReglas.disponibles, por el «https» que el paso «Navegador por
+      # defecto» pone junto con el permiso. La página se prueba con node Pruebas/LlaveAcceso/pagina.mjs (Chromium).
+      - name: Probar entrar sin la llave de acceso
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/LlaveAccesoReglas.swift Pruebas/LlaveAcceso/main.swift -o /tmp/llave-acceso
+          /tmp/llave-acceso
+          grep -A1 'userContentController.removeAllUserScripts()' Alma/Navegador.swift | grep -q 'LlaveAcceso.poner(en: web.configuration.userContentController)' && grep -q 'LlaveAcceso.oir(web)' Alma/Navegador.swift && grep -q 'LlaveAcceso.oir(propia); LlaveAcceso.poner(en: uc)' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/LlaveAcceso.swift::Cada página del Navegador y de Los 4 lleva LlaveAcceso.oir y LlaveAcceso.poner: sin eso ofrece una llave de acceso que aquí no funciona."; exit 1; }
+          [ "$(grep -rn 'PublicKeyCredential' Alma --include=*.swift | grep -v '^Alma/LlaveAccesoReglas.swift:' | wc -l | tr -d ' ')" = 0 ] && [ "$(grep -c 'R.disponibles(' Alma/LlaveAcceso.swift)" = 1 ] \
+            || { echo "::error file=Alma/LlaveAccesoReglas.swift::Si hay llaves de acceso lo decide un solo lugar: LlaveAccesoReglas.disponibles."; exit 1; }
+          P="$(awk '/- name: Navegador por defecto/{s=1;next} s&&/- name:/{exit} s' .github/workflows/testflight.yml)"
+          grep -q 'com.apple.developer.web-browser bool true' <<< "$P" && grep -q 'CFBundleURLSchemes:1 string https' <<< "$P" && ! grep -A12 'CFBundleURLTypes:' project.yml | grep -qE '^ *- https$' \
+            || { echo "::error file=.github/workflows/testflight.yml::El esquema https va solo junto con el permiso com.apple.developer.web-browser: por él sabe la app que ya no debe esconder las llaves de acceso."; exit 1; }
+          python3 -I - <<'PY'
+          import re, sys
+          s = open('Alma/LlaveAcceso.swift', encoding='utf-8').read()
+          a = open('Alma/SesionAgente.swift', encoding='utf-8').read()
+          def tras(t, firma):
+              i = t.find(firma)
+              return t[i:t.find('\n    }\n', i)] if i >= 0 else ''
+          def orden(t, *xs):
+              p = [t.find(x) for x in xs]
+              return -1 not in p and p == sorted(p)
+          ir, busca = tras(s, 'func ir('), tras(s, 'func buscar(')
+          # La decisión es de LlaveAccesoReglas.Pestana, con su prueba; aquí, solo el cable con WebKit, que no puede ser puro.
+          casos = [
+              ('source: R.js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page' in s, 'el script va al empezar cada documento, en todos los marcos y en el mundo de la página'),
+              ('R.jsMarcos, in: nil, in: .defaultClient' in s and 'R.ir(b.dominio), in: b.enMarco ? marco : nil, in: .defaultClient' in busca and s.count('evaluateJavaScript(') == 2, 'lo que la app le pregunta a la página corre en el mundo de la app'),
+              ('R.Marco(principal: marco.isMainFrame, dominio: marco.securityOrigin.host), en: w.url, permiso: permiso)' in s and s.count('.toco()') == s.count('DedoEnPagina {') == 1, 'a Pestana.pide le llega lo que dice iOS, y el toque lo mide DedoEnPagina'),
+              (orden(ir, 'let a = c.pestana.aviso, let marco = c.marco', 'tocoJuan()', 'buscar(w, marco, a, a.donde)') and orden(busca, 'let b = lugares.first, caja(w).pestana.sigue(a) else { return }', 'R.ir(b.dominio)', 'lugares.dropFirst()', 'self?.deja(w, queda, a)', 'self?.buscar(w, marco, a, faltan)') and 'pestana.deja(t, de: a)' in s, '«Ir a la contraseña» cuenta como toque de Juan, busca en el orden de Aviso.donde y cambia solo el aviso que se tocó'),
+              ('else { llaveDe = web }' in a and 'llaveDe = nil' in (re.search(r'func empezoPagina\(\) \{.*', a) or [''])[0] and orden(a, 'if self.llaveDe === self.web { self.pidio(.llaveAcceso) }', 'SesionesReglas.conPedidos(r, self.pedidos'), 'lo que la página pidió entre dos pasos lo dice el paso siguiente, si sigue en ella'),
+          ]
+          mal = [t for ok, t in casos if not ok]
+          for t in mal: print('::error file=Alma/LlaveAcceso.swift::' + t)
+          sys.exit(1 if mal else 0)
+          PY
+
       # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
       # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al
       # registro (TarjetaReglas.salida). «Aprobar compra» en Te toca a ti: Sí con la tarjeta · No.

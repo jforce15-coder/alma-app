@@ -73,6 +73,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// corría (sale en el resultado) y si su JavaScript dejó de contestar.
     private var turno = 0
     private var pedidos: [SesionesReglas.Pide] = []
+    /// La página que pidió una llave de acceso entre dos pasos: lo dice el paso siguiente, si sigue en ella.
+    private weak var llaveDe: WKWebView?
     private var mudo = false
     /// El último paso volvió sin lo que hay en la página: el agente todavía no la miró.
     private(set) var sinMirar = false
@@ -102,6 +104,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         web = propia
         super.init()
         let uc = web.configuration.userContentController
+        LlaveAcceso.oir(propia); LlaveAcceso.poner(en: uc)
         uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
         uc.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
                                       injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
@@ -335,8 +338,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var ocupadaPorJuan: [String: Any] {
         deJuanAhora == .toca || prestada || privada == nil ? ["ok": false, "error": EntrarReglas.fraseUsa] : ["te_toca": true, "motivo": NavegadorReglas.Motivo.clave.rawValue]
     }
-    /// Un toque de su dedo en la página (DedoEnPagina): solo cuándo, nunca dónde ni qué.
-    private func tocoJuan() {
+    /// Un toque de su dedo en la página (DedoEnPagina) o en su aviso (LlaveAcceso.ir): solo cuándo, nunca dónde ni qué.
+    func tocoJuan() {
         guard lugar != .tarjeta || prestada else { return }
         juan.toque = Date(); juan.tocoEsta = true
         SesionesAgentes.shared.cuidarJuan()
@@ -501,6 +504,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
                 fin0(o); return
             }
             if (r["con_tarjeta"] as? Bool) == true { fin0(PestanaAgente.puesta); return }
+            if self.llaveDe === self.web { self.pidio(.llaveAcceso) }
+            self.llaveDe = nil
             r = Direcciones.salida(SesionesReglas.conPedidos(r, self.pedidos, actua: actua))
             if let p = self.deJuanAhora, p != .entra { r = EntrarReglas.sinLoSuyo(r); self.sinMirar = r[EntrarReglas.quitado] != nil }   // Juan la tomó con el paso a medias
             fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
@@ -978,7 +983,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// En la pestaña de un agente nadie mira: nada de esto presenta una ventana ni espera a una persona. Cada respuesta
     /// se da en el acto (si un aviso se quedara esperando, el JavaScript de la página queda detenido y el paso no
     /// contesta) y de la forma segura: un confirm() o un prompt() se cancela siempre, nunca se acepta solo.
-    private func pidio(_ p: SesionesReglas.Pide) { if pedidos.count < 6 { pedidos.append(p) } }
+    private func pidio(_ p: SesionesReglas.Pide) { pedidos = SesionesReglas.sumar(p, a: pedidos) }
+    /// La página insistió en una llave de acceso (LlaveAcceso): el agente se entera de que por ahí no se entra.
+    func pidioLlaveAcceso() { if corriendo { pidio(.llaveAcceso) } else { llaveDe = web } }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         pidio(.alerta(message))
@@ -1030,7 +1037,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         tapas.append(v)
     }
     /// Entró otra página: lo que dijeron los marcos y los toques era de la anterior. La prestada lo sabe por el Navegador.
-    func empezoPagina() { juan.otraPagina(); marcos = [:]; carga += 1 }
+    func empezoPagina() { juan.otraPagina(); marcos = [:]; carga += 1; llaveDe = nil }
     private var carga = 0
     /// Terminó de cargar: cuando sus marcos ya hablaron, lo que Juan escribió en la anterior deja de contar si esta no es privada.
     private func cargoPagina() {

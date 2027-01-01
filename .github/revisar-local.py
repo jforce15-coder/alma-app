@@ -28,6 +28,7 @@ VISTAS_AVISO = {
     'Alma/Tema.swift': ['AvisoTema', 'PildoraTitulo'],
     'Alma/Macro.swift': ['MacroFranja'],
     'Alma/GuiaNavegador.swift': ['TarjetaDatosVista', 'AvisoTeToca'],
+    'Alma/LlaveAcceso.swift': ['AvisoLlaveAcceso'],
     'Alma/RocaNavegador.swift': ['AvisoMejora'],
     'Alma/SalidaVista.swift': ['TarjetaNoAbrio'],
     'Alma/TeToca.swift': ['CapaTeToca'],
