@@ -1,8 +1,8 @@
 import Foundation
 
-/// Las **Sessions** de Moments (Juan, 1-ene-2027: «ayer salí a caminar 1 hora o 2 horas y tomé varios videos. Eso era un session,
-/// era un solo evento. Entonces eso lo deberíamos de poder convertir fácilmente en un video muy editorial»). Lógica pura, sin
-/// iOS: se prueba sola en Pruebas/SessionMoments (testflight.yml, «Probar las Sessions de Moments»). No son las sesiones de
+/// Las **Sessions** de Moments (Juan, 1-ene-2027): los Moments de una misma salida son un solo evento, y ese evento se vuelve un
+/// video editorial con un toque. Lógica pura, sin iOS: se prueba sola en Pruebas/SessionMoments (testflight.yml, «Probar las
+/// Sessions de Moments»). No son las sesiones de
 /// Los 4 (Alma/SesionesReglas.swift).
 ///   · Session = los Moments seguidos de una misma salida. Se agrupan solos por la hora en que se grabaron: una pausa de más de
 ///     60 min abre otra. Sin ubicación y sin ningún permiso.
