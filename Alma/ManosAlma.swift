@@ -354,9 +354,25 @@ final class ManosAlma {
     for (var x = e.parentElement, i = 0; x && i < 3 && x.querySelectorAll(CAMPOS).length === 1; x = x.parentElement, i++) { var t = voces(x.innerText || ''); if (t) return t; }
     return '';
   }
-  /* Solo un <input>: el cuadro donde se escribe en un chat no es una caja de código. */
-  function deRenglon(e) { return e.tagName === 'INPUT' && !/^(submit|button|image|reset|checkbox|radio|file|email|range|color|date)$/.test((e.type || '').toLowerCase()); }
-  function pistaCorta(e) { return voces([e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ')); }
+  /* Lo que se lee como nombre de un campo que no es <input> (un cuadro hecho con contenteditable o un <textarea>). */
+  function nombreCuadro(e) {
+    var d = (e.getAttribute('aria-labelledby') || '').split(/\s+/).map(function (i) { var x = i && document.getElementById(i); return x ? x.textContent : ''; }).join(' ');
+    return voces(e.getAttribute('aria-label') || limpio(d) || e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder') || e.getAttribute('placeholder') || (e.labels && e.labels[0] && sinControl(e.labels[0], e)) || '');
+  }
+  /* Uno de esos es una casilla si se llama solo con un número («1.», «Digit 1», «000000») o si hay cuatro o más juntos sin nombre.
+     El cuadro donde se escribe en un chat es uno solo: no lo es. */
+  var DE_NUMERO = /^(?:(?:digit|digito|cifra|word|palabra|box|casilla) )?\d+(?: (?:of|de) \d+)?$/, CUADROS = 'textarea,[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]';
+  function esCasilla(e) {
+    var n = nombreCuadro(e); if (DE_NUMERO.test(n)) return true; if (n) return false;
+    if (DE_NUMERO.test(deAlLado(e))) return true;
+    for (var x = e.parentElement, i = 0; x && i < 4; x = x.parentElement, i++) if (Array.prototype.filter.call(x.querySelectorAll(CUADROS), function (c) { return !nombreCuadro(c); }).length >= 4) return true;
+    return false;
+  }
+  function deRenglon(e) {
+    if (e.tagName !== 'INPUT') return (e.tagName === 'TEXTAREA' || e.isContentEditable) && esCasilla(e);
+    return !/^(submit|button|image|reset|checkbox|radio|file|email|range|color|date)$/.test((e.type || '').toLowerCase());
+  }
+  function pistaCorta(e) { return e.tagName !== 'INPUT' ? nombreCuadro(e) : voces([e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ')); }
   function numerado(e, v) { return SIN_NOMBRE.test(v) && (/\d/.test(v) || /^(?:palabra |word )?\d{1,2}$/.test(deAlLado(e))); }
   var cajas = null;   /* lo que dice la página entera, una vez por orden */
   function deFrase(e, v) {
@@ -369,8 +385,9 @@ final class ManosAlma {
   }
   function deUnaVez(e, v) {
     if (DE_UNA_VEZ.test(v)) return true;
-    if (deRenglon(e) && SIN_NOMBRE.test(v)) {
-      if (deFrase(e, v)) return true;
+    var w = e.tagName === 'INPUT' ? v : pistaCorta(e);
+    if (SIN_NOMBRE.test(w) && deRenglon(e)) {
+      if (deFrase(e, w)) return true;
       var l = deAlLado(e);
       if (!DOMICILIO.test(l) && ((l.length <= 30 && CODIGO_SOLO.test(l) && !CODIGO_DE_OTRA.test(l)) || alrededor(e).some(function (t) { return ENVIARON.test(t) || PIDE_CODIGO.test(t); }))) return true;
     }
