@@ -129,7 +129,7 @@ struct OrdenarVista: View {
                     .overlay(Circle().strokeBorder(Color.white.opacity(noche ? 0.35 : 0), lineWidth: 0.5))
             }.buttonStyle(.plain).accessibilityLabel("Cerrar")
             Spacer()
-            (Text("Ordenar ") + Text("el teléfono").italic()).font(Tipo.serif(26)).accessibilityAddTraits(.isHeader)
+            Text("Ordenar el teléfono").font(Tipo.serif(26)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
             Spacer()
             Color.clear.frame(width: 40, height: 40)
         }
@@ -381,7 +381,7 @@ struct EscenaOrdenarVista: View {
     private var listoDia: some View {
         let sobra = !f.aEliminar.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
-            Text(sobra ? "LO QUE SOBRA" : "LISTO").font(Tipo.sans(11, .bold)).tracking(1.6).foregroundStyle(Tinta.peach)
+            Text(sobra ? "LO QUE SOBRA" : "LISTO").font(Tema.rotulo(11)).tracking(1.6).foregroundStyle(Tinta.peach)
             Text(sobra ? Rio.libera(bytes: f.liberable) : "Todo en su lugar").font(Tipo.serif(32))
             Text(Rio.detalleSobra(f.sugerencias, sin: f.guardar)).font(Tipo.sans(13)).foregroundStyle(suave)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1013,9 +1013,11 @@ final class EscenaOrdenar: ObservableObject {
     }
 }
 
-/// Liberar espacio (Juan, 18-dic-2026): en lugar de fotos sueltas, grupos sugeridos (Clase › carpeta › subcarpeta › año), cada
-/// uno con cuántas fotos son, cuánto ocupan y una muestra. «Ver fotos» abre el grupo (tocar una la guarda); «Eliminar este
-/// grupo» pide el sí de Alma (el confirmationDialog de OrdenarVista) y después iOS pregunta el suyo. Nunca mueve nada sola.
+/// Liberar espacio (Juan, 18-dic-2026): en lugar de fotos sueltas, grupos sugeridos (Clase › carpeta › subcarpeta › año). Se
+/// ven como un mosaico de carpetas, igual que Fotos › Álbumes (Juan eligió C el 31-dic-2026; antes, A · Tarjetas con muestra):
+/// cada celda con sus fotos, cuántas son, cuánto ocupan y su «Eliminar». Tocar la celda abre lo de adentro o sus fotos (ahí
+/// tocar una la guarda); «Eliminar» pide el sí de Alma (el confirmationDialog de OrdenarVista) y después iOS pregunta el suyo.
+/// Nunca mueve nada sola.
 struct RevisarFotosVista: View {
     @ObservedObject private var f = OrdenarFotos.shared
     /// Abre la pregunta de Alma en OrdenarVista para ese grupo (nunca mueve nada por sí sola).
@@ -1024,79 +1026,130 @@ struct RevisarFotosVista: View {
     typealias L = LiberarEspacioReglas
 
     var body: some View {
+        let total = R.texto(bytes: L.total(f.grupos).bytes)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Liberar espacio").font(Tipo.serif(30)).accessibilityAddTraits(.isHeader)
-                Text("Alma te sugiere grupos; tú decides cuál se va. Nunca entran fotos con personas, favoritas, Live Photos, las de tus álbumes ni las que tomaste con la cámara (salvo copias repetidas o borrosas).")
+                Text((f.grupos.isEmpty ? "" : "Libera hasta \(total). ") + "Alma te sugiere grupos; tú decides cuál se va. Nunca entran fotos con personas, favoritas, Live Photos, las de tus álbumes ni las que tomaste con la cámara (salvo copias repetidas o borrosas).")
                     .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
                 if f.eliminadas > 0 {
                     // Lo que ya se movió: Alma dice que queda 30 días en Eliminado y cómo liberar el espacio ya.
                     Text(R.avisoEliminado(cantidad: f.eliminadas, bytes: f.bytesEliminados)).font(Tipo.sans(13, .medium))
                 }
-                ForEach(f.grupos) { g in TarjetaGrupoLiberar(g: g, nivel: 0, mover: mover) }
+                MosaicoLiberar(celdas: L.celdas(f.grupos), nombre: L.corto, mover: mover)
                 if f.grupos.isEmpty {
                     Text("No hay nada sugerido para eliminar.").font(Tipo.sans(14))
                 }
             }
+            .foregroundStyle(Tinta.tinta)
             .padding(16)
         }
         .background(FondoAtardecer())
-        .navigationTitle(R.texto(bytes: L.total(f.grupos).bytes))
+        .navigationTitle(total)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { f.regrupar() }   // por si cambió una categoría desde la última vez
     }
 }
 
-/// Un grupo de Liberar espacio: su nombre, «34 fotos · 120 MB», por qué se sugiere, una muestra y sus botones. Adentro, sus
-/// carpetas, subcarpetas o años (cada uno con su propio «Eliminar»).
-struct TarjetaGrupoLiberar: View {
-    let g: LiberarEspacioReglas.Grupo
-    let nivel: Int
+/// El mosaico: dos columnas en el iPhone, más en el iPad; con la letra muy grande, una (para que nada se corte).
+struct MosaicoLiberar: View {
+    let celdas: [LiberarEspacioReglas.Grupo]
+    let nombre: (LiberarEspacioReglas.Grupo) -> String
     let mover: (LiberarEspacioReglas.Grupo) -> Void
-    @State private var abierto = false
-    typealias L = LiberarEspacioReglas
+    @Environment(\.dynamicTypeSize) private var letra
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(g.titulo).font(nivel == 0 ? Tipo.serif(22) : Tipo.sans(15, .medium))
-                Spacer()
-                Text(L.resumen(g)).font(Tipo.sans(12, .medium)).foregroundStyle(Tinta.suave)
-            }
-            if nivel == 0, let c = L.Clase.allCases.first(where: { $0.titulo == g.titulo }) {
-                Text(c.porQue).font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
-            }
-            HStack(spacing: 4) {
-                ForEach(g.muestra, id: \.self) { id in MuestraFotoLiberar(id: id) }
-            }
-            .accessibilityLabel("Muestra de \(g.muestra.count) fotos del grupo")
-            HStack(spacing: 14) {
-                NavigationLink { GrupoFotosVista(titulo: g.id, ids: g.ids) } label: {
-                    Text("Ver fotos").font(Tipo.sans(13, .medium))
-                }
-                if !g.hijos.isEmpty {
-                    Button { abierto.toggle() } label: {
-                        Label(abierto ? "Cerrar" : "Por \(g.hijos.count) grupos", systemImage: abierto ? "chevron.up" : "chevron.down")
-                            .font(Tipo.sans(13, .medium))
-                    }
-                }
-                Spacer()
-                Button(role: .destructive) { mover(g) } label: {
-                    Text("Eliminar").font(Tipo.sans(13, .semibold))
-                }
-                .accessibilityLabel("Eliminar \(L.resumen(g)) de \(g.id)")
-            }
-            if abierto {
-                ForEach(g.hijos) { h in TarjetaGrupoLiberar(g: h, nivel: nivel + 1, mover: mover) }
-                    .padding(.leading, 10)
-            }
+        let columnas = letra.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 130), spacing: 8, alignment: .top)]
+        LazyVGrid(columns: columnas, spacing: 8) {
+            ForEach(celdas) { g in CeldaCarpetaLiberar(g: g, nombre: nombre(g), mover: mover) }
         }
-        .padding(nivel == 0 ? 14 : 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(nivel == 0 ? 0.7 : 0.45)))
     }
 }
 
-/// Una foto de la muestra (solo se ve; tocar se hace en «Ver fotos»).
+/// Una carpeta del mosaico: sus 4 fotos, su nombre, «120 fotos · 180 MB» y «Eliminar». Tocarla abre sus carpetas de adentro
+/// (si hay más de una) o sus fotos.
+struct CeldaCarpetaLiberar: View {
+    let g: LiberarEspacioReglas.Grupo
+    let nombre: String
+    let mover: (LiberarEspacioReglas.Grupo) -> Void
+    typealias L = LiberarEspacioReglas
+    private static let rojo = Color(hex: 0xB43A27)
+    /// Lo que oye VoiceOver: por qué se sugiere y qué abre.
+    private var pista: String {
+        let porQue = L.Clase.allCases.first { $0.titulo == g.ruta.first }?.porQue ?? ""
+        return porQue + (L.adentro(g).isEmpty ? " Abre sus fotos." : " Abre sus carpetas.")
+    }
+
+    var body: some View {
+        let m = g.muestra
+        VStack(alignment: .leading, spacing: 2) {
+            NavigationLink {
+                if L.adentro(g).isEmpty { GrupoFotosVista(titulo: g.id, ids: g.ids) } else { CarpetaLiberarVista(id: g.id, mover: mover) }
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 3), GridItem(.flexible())], spacing: 3) {
+                        ForEach(0 ..< L.muestraCantidad, id: \.self) { i in
+                            if i < m.count { MuestraFotoLiberar(id: m[i]).id(m[i]) } else { Color.black.opacity(0.04).aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 5)) }
+                        }
+                    }
+                    .padding(.bottom, 4)
+                    Text(nombre).font(Tipo.sans(13, .semibold)).foregroundStyle(Tinta.tinta).lineLimit(2)
+                    Text(L.resumen(g)).font(Tipo.sans(11, .medium)).foregroundStyle(Tinta.suave)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(g.id), \(L.resumen(g))")
+            .accessibilityHint(pista)
+            // La píldora se ve baja, pero el dedo tiene 44 puntos.
+            Button(role: .destructive) { mover(g) } label: {
+                Text("Eliminar").font(Tipo.sans(12, .semibold)).foregroundStyle(Self.rojo)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .overlay(Capsule().strokeBorder(Self.rojo, lineWidth: 1))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Eliminar \(L.resumen(g)) de \(g.id)")
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.72)))
+    }
+}
+
+/// Lo de adentro de una carpeta (sus subcarpetas o años), con el mismo mosaico. Lee el grupo de ahora: si ya se movió, lo dice.
+struct CarpetaLiberarVista: View {
+    @ObservedObject private var f = OrdenarFotos.shared
+    let id: String
+    let mover: (LiberarEspacioReglas.Grupo) -> Void
+    typealias L = LiberarEspacioReglas
+
+    var body: some View {
+        let g = L.buscar(id, en: f.grupos)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let g {
+                    let hijos = L.adentro(g)
+                    Text(L.resumen(g)).font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
+                    NavigationLink { GrupoFotosVista(titulo: g.id, ids: g.ids) } label: {
+                        Text("Ver todas las fotos").font(Tipo.sans(13, .medium)).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    MosaicoLiberar(celdas: hijos.isEmpty ? [g] : hijos, nombre: { $0.titulo }, mover: mover)
+                } else {
+                    Text("Aquí ya no queda nada sugerido.").font(Tipo.sans(14))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Tinta.tinta)
+            .padding(16)
+        }
+        .background(FondoAtardecer())
+        .navigationTitle(id)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Una foto de la muestra (solo se ve; tocar abre la carpeta).
 struct MuestraFotoLiberar: View {
     let id: String
     @State private var imagen: UIImage?
@@ -1106,8 +1159,8 @@ struct MuestraFotoLiberar: View {
             .overlay { if let i = imagen { Image(uiImage: i).resizable().scaledToFill() } }
             .clipped()
             .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .frame(maxWidth: 72)   // la misma miniatura que la cuadrícula (lado 110): se reusa
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            // la misma miniatura que la cuadrícula (lado 110): se reusa
             .onAppear { MiniaturasFotos.shared.pedir(id, lado: 110) { imagen = $0 } }
     }
 }

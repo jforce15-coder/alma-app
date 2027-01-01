@@ -73,7 +73,7 @@ struct MiCuerpoVista: View {
             Spacer()
             Text("MI CUERPO").tracking(3.5).accessibilityHidden(true)
         }
-        .font(Tipo.sans(11, .medium)).lineLimit(1).minimumScaleFactor(0.7)
+        .font(Tema.rotulo(11)).lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 24).padding(.top, 4)
     }
 
@@ -101,7 +101,7 @@ struct MiCuerpoVista: View {
 
     private func seccion<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(t).font(Tipo.serif(30, .medium)).accessibilityAddTraits(.isHeader)
+            Text(t).font(Tipo.serif(30)).accessibilityAddTraits(.isHeader)
             c()
         }
     }
@@ -128,7 +128,7 @@ struct MiCuerpoVista: View {
         return hoja {
             Etiqueta(c.nombre)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(d.last.map { "\($0.valor)" } ?? "—").font(Tipo.serif(40, .medium)).contentTransition(.numericText())
+                Text(d.last.map { "\($0.valor)" } ?? "—").font(Tipo.numero(40)).contentTransition(.numericText())
                 if !d.isEmpty { Text("años").font(Tipo.sans(13)).foregroundStyle(Tinta.suave) }
             }
             nota(BodySkillsReglas.avance(d, unidad: (" año", " años"), hoy: hoy) ?? d.last.map { BodySkillsReglas.corta($0.dia, hoy: hoy) } ?? "Sin dato")
@@ -152,7 +152,7 @@ struct MiCuerpoVista: View {
         if let u = BodySkillsReglas.ultima(z, mediciones) {
             hoja {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(z.nombre).font(Tipo.serif(24, .medium))
+                    Text(z.nombre).font(Tipo.serif(24))
                     Spacer()
                     if let n = u.flex.nivel { Text(n.nombre).font(Tipo.sans(13, .semibold)) }
                 }
@@ -169,7 +169,7 @@ struct MiCuerpoVista: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(l.nombre).font(Tipo.sans(14))
                 Spacer()
-                Text(v.map { "\($0)°" } ?? "Sin dato").font(v == nil ? Tipo.sans(13) : Tipo.serif(26, .medium))
+                Text(v.map { "\($0)°" } ?? "Sin dato").font(v == nil ? Tipo.sans(13) : Tipo.numero(26))
             }
             // Las dos barras van contra el lado que llega más: se ve la diferencia, no una nota.
             GeometryReader { g in
@@ -216,7 +216,7 @@ struct MiCuerpoVista: View {
         if BodySkillsReglas.oculta(x, pesoVisible: pesoVisible) {
             hoja {
                 Etiqueta(x.nombre)
-                Text("Mostrar").font(Tipo.serif(30, .medium)).frame(minHeight: 44)
+                Text("Mostrar").font(Tipo.serif(30)).frame(minHeight: 44)
                 nota(BodySkillsReglas.notaOculta(x))
             }
             .boton { pesoVisible = true }
@@ -230,7 +230,7 @@ struct MiCuerpoVista: View {
                     if BodySkillsReglas.dicePeso(x) { Button("Ocultar") { pesoVisible = false }.font(Tipo.sans(12, .semibold)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).padding(.vertical, -14) }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(c?.valor ?? "—").font(Tipo.serif(34, .medium)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(c?.valor ?? "—").font(Tipo.numero(34)).lineLimit(1).minimumScaleFactor(0.6)
                     Text(c?.unidad ?? "").font(Tipo.sans(12)).foregroundStyle(Tinta.suave).lineLimit(1).minimumScaleFactor(0.7)
                 }.frame(minHeight: 44)
                 nota(BodySkillsReglas.avance(x, l, libras: d.libras, pulgadas: d.pulgadas, hoy: hoy) ?? u.map { BodySkillsReglas.corta(BodySkillsReglas.dia($0.fecha), hoy: hoy) } ?? "")
@@ -248,7 +248,7 @@ struct MiCuerpoVista: View {
                     ForEach(d.ejercicios) { e in
                         if e.id != d.ejercicios.first?.id { Rectangle().fill(Tinta.tinta.opacity(0.08)).frame(height: 1).padding(.vertical, 10) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(e.tipo).font(Tipo.serif(21, .medium))
+                            Text(e.tipo).font(Tipo.serif(21))
                             nota(e.detalle(hoy: hoy))
                             nota("Lo guardó \(e.quien)")
                         }
@@ -288,7 +288,7 @@ struct MiCuerpoVista: View {
                     ForEach(mediciones.reversed()) { x in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(BodySkillsReglas.corta(x.dia, hoy: hoy)).font(Tipo.serif(21, .medium))
+                                Text(BodySkillsReglas.corta(x.dia, hoy: hoy)).font(Tipo.serif(21))
                                 nota(BodySkillsReglas.resumen(x))
                             }
                             Spacer()
@@ -405,7 +405,7 @@ private struct MiCuerpoRevision: View {
         ForEach(BodySkillsZona.allCases) { z in
             VStack(spacing: 12) {
                 HStack {
-                    Text(z.nombre).font(Tipo.serif(24, .medium)).accessibilityAddTraits(.isHeader)
+                    Text(z.nombre).font(Tipo.serif(24)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Picker("Nivel de \(z.nombre)", selection: Binding(get: { b.niveles[z] }, set: { b.niveles[z] = $0 })) {
                         Text("Sin nivel").tag(BodySkillsNivel?.none)

@@ -175,7 +175,7 @@ struct ClubsCarpetaVista: View {
 
     private func titulo(_ s: String, t: Tema.Tintas) -> some View {
         Text(s.uppercased())
-            .font(Tema.letra(TemaReglas.etiqueta, .seminegrita))
+            .font(Tema.rotulo())
             .foregroundStyle(t.suave)
             .padding(.horizontal, 20)
     }

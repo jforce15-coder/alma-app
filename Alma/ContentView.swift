@@ -176,7 +176,7 @@ struct ContentView: View {
         if SoloTextoReglas.disponible(estado: voz.estado.rawValue) {
             Button { voz.alternarSoloTexto() } label: {
                 Label(SoloTextoReglas.boton(voz.modoTexto), systemImage: SoloTextoReglas.icono(voz.modoTexto))
-                    .font(.custom("Montserrat", size: 12.5).weight(.semibold))
+                    .font(.custom(TemaReglas.letraTexto, size: 12.5).weight(.semibold))
                     .padding(.horizontal, 14).frame(minHeight: 44)
                     .background(Capsule().fill(Color.almaTinta.opacity(0.88)))
                     .foregroundStyle(.white)
@@ -446,7 +446,7 @@ struct ContentView: View {
                         Group {
                             if let k { KaraokeCaja(vista: k, chica: true, oscura: true) }
                             else if let t = local {
-                                Text(t).lineLimit(2).truncationMode(.head).font(.custom("Cormorant Garamond", size: 19)).foregroundStyle(.white)
+                                Text(t).lineLimit(2).truncationMode(.head).font(Tema.titular(19)).foregroundStyle(.white)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 10)
                                     .background(KaraokeCaja.fondoOscuro)
                             }

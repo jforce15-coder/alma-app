@@ -80,6 +80,8 @@ import WebKit
 ///                                              crece con un aviso (solo iPhone, en el inicio: FranjaReglas.ocultaHora); true la vuelve a mostrar
 ///                                              { aparato: "?" }: la página cargó y pide la batería y la señal (IslaAparato →
 ///                                              AlmaIsla.aparato; Hub Decisión 157: la isla ancha del inicio las muestra adentro)
+///   { accion: "tactil", que, on }          → la vibración del menú (Tactil.swift): prepara · muesca (un tic suave por opción) · elige (firme) ·
+///                                              ajuste (on: el ajuste de Alma). Solo la página del Hub a la vista; la app avisa «tactil» en su estado
 ///   { accion: "camara", tipo, desde }      → la Cámara de Alma a pantalla completa (CamaraVista.swift). Con tipo "moments" y
 ///                                              desde { x, y, r, w, h } (mantener la Cámara de la Barra del inicio o deslizarla
 ///                                              hacia arriba; Hub Decisión 064), abre en Moments con el Morph: el botón se
@@ -262,6 +264,13 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "archivar":   // Archivar en la isla (Hub Decisión 061): solo la página principal (el inicio), nunca un iframe
             guard m.frameInfo.isMainFrame else { return }
             Archivar.shared.recibir(d)
+        case "tactil":   // La vibración del menú (Tactil.swift, TactilReglas.swift): golpes seguidos, sin contestar cada uno
+            guard let w = m.webView, let p = TactilReglas.pedido(d),
+                  TactilReglas.deja(host: m.frameInfo.securityOrigin.host, principal: m.frameInfo.isMainFrame, aLaVista: w === web,
+                                    abierta: UIApplication.shared.applicationState == .active) else { return }
+            Tactil.shared.recibir(p)
+            if case .ajuste = p { responder("AlmaVoz.evento", [VozNativa.shared.resumen]) }   // el ajuste sí se confirma
+            return
         case "isla":   // Los 4 en la isla (Hub js/alma-isla.js, Decisión 058): { hora: false } mientras la isla crece con un aviso en el iPhone; { hora: true } al recogerse
             // La Isla simulada (Hub Decisión 069): { golpe: "aviso" | "vuelve" } es el golpe háptico de cada morph (sin tocar la hora)
             if let g = AlmaEnIslaReglas.golpe(d["golpe"] as? String) {

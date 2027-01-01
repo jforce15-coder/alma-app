@@ -189,7 +189,7 @@ struct CategoriasVista: View {
 
     private var cabeza: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text("Categorías").font(Tipo.serif(28)).accessibilityAddTraits(.isHeader)
+            Text("Categorías").font(Tipo.serif(28)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
             Text(C.textoPiezas(C.cuantasPiezas(g.estado, filtro, hoy: Date())))
                 .font(Tipo.sans(12, .semibold)).monospacedDigit()
                 .padding(.horizontal, 10).padding(.vertical, 5)
@@ -702,7 +702,7 @@ struct PiezaVista: View {
 
     private var origen: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("DE DÓNDE SALIÓ").font(Tipo.sans(11, .bold)).tracking(1.6).foregroundStyle(Tinta.suave)
+            Text("DE DÓNDE SALIÓ").font(Tema.rotulo(11)).tracking(1.6).foregroundStyle(Tinta.suave)
             if pieza.clase == .archivo {
                 Text(rutaArchivo).font(Tipo.sans(14, .medium))
                 Text("Alma lo movió a su carpeta y le dio un nombre claro, pero no lo copió ni lo borró.")

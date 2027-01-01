@@ -246,24 +246,23 @@ final class PlanCamara: @unchecked Sendable {
 }
 
 /// Los textos del video dibujados como imágenes de 1080 × 1920 (transparentes) con las letras de la app: Montserrat para el
-/// gancho y los subtítulos; Cormorant Garamond (normal y cursiva) para los títulos.
+/// gancho y los subtítulos; la letra del logo (TemaReglas.letraTitulos) para los títulos, y más ligera donde antes iba la cursiva.
 enum TextosCamara {
     typealias R = CamaraReglas
     static let lienzo = CGSize(width: R.ancho, height: R.alto)
     static let ambar = UIColor(red: 0xF0 / 255, green: 0xA6 / 255, blue: 0x4A / 255, alpha: 1)
 
-    static func serif(_ t: CGFloat, cursiva: Bool = false) -> UIFont {
-        var d = UIFontDescriptor(fontAttributes: [.family: "Cormorant Garamond"])
-        if cursiva, let c = d.withSymbolicTraits(.traitItalic) { d = c }
-        let f = UIFont(descriptor: d, size: t)
-        if f.familyName.lowercased().contains("cormorant") { return f }
-        return UIFont(name: cursiva ? "Georgia-Italic" : "Georgia", size: t) ?? .systemFont(ofSize: t)
+    static func titular(_ t: CGFloat, ligera: Bool = false) -> UIFont {
+        letra(TemaReglas.letraTitulos, CGFloat(TemaReglas.tamTitulo(Double(t))), ligera ? .regular : .medium)
     }
 
-    static func sans(_ t: CGFloat, _ peso: UIFont.Weight = .semibold) -> UIFont {
-        let d = UIFontDescriptor(fontAttributes: [.family: "Montserrat", .traits: [UIFontDescriptor.TraitKey.weight: peso.rawValue]])
+    static func sans(_ t: CGFloat, _ peso: UIFont.Weight = .semibold) -> UIFont { letra(TemaReglas.letraTexto, t, peso) }
+
+    /// Una letra de la app con su peso; si no está, la del sistema.
+    private static func letra(_ familia: String, _ t: CGFloat, _ peso: UIFont.Weight) -> UIFont {
+        let d = UIFontDescriptor(fontAttributes: [.family: familia, .traits: [UIFontDescriptor.TraitKey.weight: peso.rawValue]])
         let f = UIFont(descriptor: d, size: t)
-        return f.familyName.lowercased().contains("montserrat") ? f : .systemFont(ofSize: t, weight: peso)
+        return f.familyName.lowercased().hasPrefix(familia.lowercased()) ? f : .systemFont(ofSize: t, weight: peso)
     }
 
     private static func sombra(_ blur: CGFloat = 18, _ alfa: CGFloat = 0.55, color: UIColor = .black) -> NSShadow {
@@ -303,14 +302,14 @@ enum TextosCamara {
     }
 
     /// Una fuente que entra en `ancho` en una línea (la palabra enorme del Cartel).
-    private static func cabe(_ texto: String, _ base: CGFloat, ancho: CGFloat, cursiva: Bool = false) -> UIFont {
+    private static func cabe(_ texto: String, _ base: CGFloat, ancho: CGFloat) -> UIFont {
         var t = base
         while t > 40 {
-            let f = serif(t, cursiva: cursiva)
+            let f = titular(t)
             if (texto as NSString).size(withAttributes: [.font: f]).width <= ancho { return f }
             t -= 10
         }
-        return serif(t, cursiva: cursiva)
+        return titular(t)
     }
 
     /// El gancho: arriba (en el tercio de arriba), letras grandes y claras.
@@ -340,25 +339,25 @@ enum TextosCamara {
         case .sinTitulo:
             return nil
         case .postal:
-            // Palabra grande en serif + palabra en cursiva + una línea chica (videos de referencia de Juan).
+            // Palabra grande + palabra ligera + una línea chica (videos de referencia de Juan).
             return imagen { _ in
                 var y: CGFloat = 700
-                if !t.grande.isEmpty { y += centrado(NSAttributedString(string: t.grande, attributes: attrs(cabe(t.grande, 200, ancho: 980))), y: y) - 40 }
-                if !t.cursiva.isEmpty { y += centrado(NSAttributedString(string: t.cursiva, attributes: attrs(serif(118, cursiva: true))), y: y) + 18 }
+                if !t.grande.isEmpty { y += centrado(NSAttributedString(string: t.grande, attributes: attrs(cabe(t.grande, 200, ancho: 980))), y: y) - 20 }
+                if !t.cursiva.isEmpty { y += centrado(NSAttributedString(string: t.cursiva, attributes: attrs(titular(118, ligera: true))), y: y) + 18 }
                 centrado(NSAttributedString(string: chica, attributes: attrs(sans(30, .medium), kern: 9)), y: y)
             }
         case .cartel:
-            // Cursiva chica + palabra enorme + línea de lugar.
+            // Línea ligera + palabra enorme + línea de lugar.
             return imagen { _ in
                 var y: CGFloat = 620
-                if !t.cursiva.isEmpty { y += centrado(NSAttributedString(string: t.cursiva, attributes: attrs(serif(72, cursiva: true))), y: y) - 10 }
+                if !t.cursiva.isEmpty { y += centrado(NSAttributedString(string: t.cursiva, attributes: attrs(titular(72, ligera: true))), y: y) - 10 }
                 if !t.grande.isEmpty { y += centrado(NSAttributedString(string: t.grande.uppercased(), attributes: attrs(cabe(t.grande.uppercased(), 330, ancho: 1000))), y: y) }
                 centrado(NSAttributedString(string: chica, attributes: attrs(sans(30, .medium), kern: 11)), y: y + 10)
             }
         case .diario:
             // Una línea, como escrita a mano, en el tercio de abajo.
             return imagen { _ in
-                let s = NSAttributedString(string: t.cursiva, attributes: attrs(serif(86, cursiva: true), alin: .left))
+                let s = NSAttributedString(string: t.cursiva, attributes: attrs(titular(86, ligera: true), alin: .left))
                 s.draw(with: CGRect(x: 80, y: 1300, width: 920, height: 300), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             }
         case .fecha:

@@ -983,6 +983,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         r["miVoz"] = true   // la app sabe abrir Mi voz, la primera grabación guiada (MiVoz.swift)
+        r["tactil"] = true; r["tactilOn"] = Tactil.shared.encendida   // la app sabe la vibración del menú (Tactil.swift), y su ajuste
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
         if estado == .hablando || estado == .conectando, let t = tarjeta, tarjetaVista != .nada { r["tarjeta"] = t.crudo; r["tarjetaVista"] = tarjetaVista.rawValue }
@@ -2051,6 +2052,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Voz local e híbrida (Juan, 10-dic-2026): Alma se puso a trabajar; la música de espera también suena aquí.
             if local != nil, CoroReglas.esTrabajoLocal(tr["tool_name"] as? String ?? "") { coro.permitido = MinimizadaReglas.coroPermitido(SoloTextoReglas.suena(modoTexto), minimizada: minimizada) }
             coro.empieza(tr["tool_call_id"] as? String ?? "", nombre: tr["tool_name"] as? String ?? "")
+            avisarHerramienta(tr["tool_call_id"] as? String ?? "", nombre: tr["tool_name"] as? String ?? "", corre: true)
             if (tr["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
             if conferencia != nil, (tr["tool_name"] as? String ?? "secretaria") == "secretaria" { armarEspera() }
             // El tablero se queda mientras Alma busca otra cosa: lo reemplaza la próxima tarjeta (Hub #508, por estado)
@@ -2061,6 +2063,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ct = j["client_tool_call"] as? [String: Any] ?? [:]
             herramientaNombre = ct["tool_name"] as? String ?? ""
             coro.empieza(ct["tool_call_id"] as? String ?? "", nombre: ct["tool_name"] as? String ?? "")
+            avisarHerramienta(ct["tool_call_id"] as? String ?? "", nombre: ct["tool_name"] as? String ?? "", corre: true)
             herramientaCliente(j["client_tool_call"] as? [String: Any] ?? [:])
         case "agent_tool_response":
             sinVozPregunta = false
@@ -2068,6 +2071,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             relojEspera?.invalidate(); relojEspera = nil
             let rt = j["agent_tool_response"] as? [String: Any] ?? [:]
             coro.termina(rt["tool_call_id"] as? String ?? "")
+            avisarHerramienta(rt["tool_call_id"] as? String ?? "", nombre: "", corre: false)
             if (rt["tool_name"] as? String) == "skip_turn" { saltoTurno = Date() }   // Alma calló a propósito: la conversación está viva
             if (rt["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
             if (rt["tool_name"] as? String ?? "") == "secretaria" { pedirTarjeta(intento: 0); revisarSigue(); SesionesAgentes.shared.refrescar() }   // revisarSigue: encargo en espera (Decisión 054)
@@ -2089,6 +2093,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // (guardia 13-dic-2026: el encargo de las 00:07 se pidió dos veces). Decisión 054 (encargo en espera).
             if herramienta, herramientaNombre == "secretaria", agente == .alma, let id = idLlamada { secretariaCortada(id); marcarEncargo("secretaria cortada") }
             coro.corta()   // Juan interrumpió: el coro se corta
+            avisarHerramienta("", nombre: "", corre: false)
         case "ping":
             let ev = j["ping_event"] as? [String: Any] ?? [:]
             mandar(["type": "pong", "event_id": ev["event_id"] ?? 0])
@@ -2539,7 +2544,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// La señal de Alma suena siempre que empieza a escuchar: el anillo, la roca, «Alma» en el inicio, el modo conferencia,
     /// el dictado y la voz de las páginas (que la piden por el puente: suena igual aunque la página esté tomando el micrófono).
-    /// Sonidos de Alma (Hub specs/2026-12-18-sonidos-de-alma, familia Madera tibia): esta es su única puerta. Inicio y fin
+    /// Sonidos de Alma (Hub specs/2026-12-18-sonidos-de-alma, familia Cristal): esta es su única puerta. Inicio y fin
     /// suenan como siempre; los de la isla, las barras y el botón clave pasan por SonidosReglas y suenan como sonido del sistema.
     func sonar(_ n: String) {
         if n == "alma-inicio" || n == "alma-fin" { sonido(n); return }
@@ -2578,7 +2583,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
 
     private func mandar(_ o: [String: Any]) {
-        if (o["type"] as? String) == "client_tool_result", let id = o["tool_call_id"] as? String { coro.termina(id) }   // la app contestó su herramienta
+        if (o["type"] as? String) == "client_tool_result", let id = o["tool_call_id"] as? String { coro.termina(id); avisarHerramienta(id, nombre: "", corre: false) }   // la app contestó su herramienta
         if let l = local { l.recibir(o); return }   // Claudio local: nada va a ElevenLabs
         // Nada de la conversación antes de la ficha: si no, ElevenLabs empieza sin quien_llama (InicioVoz, 6-nov-2026).
         if InicioVoz.decidir(tipo: InicioVoz.tipo(o), inicioEnviado: inicioEnviado) == .esperar { antesDeFicha.append(o); return }
@@ -4028,6 +4033,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     private func avisar() { emitir(resumen) }
     private func emitir(_ e: [String: Any]) { alEvento?(e) }
+    /// Qué herramienta usa Alma ahora mismo: la isla del chat de voz (Hub, js/alma-chatvoz.js) lo dice en español («Leyendo mensajes…»).
+    /// Aquí solo va el nombre de la herramienta, nunca lo que buscó. Sin id y sin correr: ninguna (Juan la interrumpió).
+    private func avisarHerramienta(_ id: String, nombre: String, corre: Bool) {
+        emitir(["tipo": "herramienta", "id": id, "nombre": nombre, "on": corre, "conv": idLlamada ?? ""])
+    }
 
     /// Un segundo de silencio en WAV (PCM 16 bits, 8 kHz) para repetir sin fin.
     static func wavSilencio() -> Data? {

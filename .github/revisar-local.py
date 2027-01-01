@@ -9,6 +9,7 @@ puede correr aquí; al final dice «OK (…)» o solo lo que falló, con sus lí
     paso, que cada Pruebas/<Nombre>/main.swift esté en un paso, y la sintaxis de los .sh, .py y .yml de .github.
     python3 .github/revisar-local.py
     python3 .github/revisar-local.py --avisos   (solo la regla de los avisos legibles; la corre «Probar Tema»)
+    python3 .github/revisar-local.py --letra    (solo Una sola letra; la corre «Probar Tema»)
     python3 .github/revisar-local.py --piezas   (solo Una pieza por cosa; la corre «Probar las piezas»)
 """
 import glob, os, re, shutil, subprocess, sys
@@ -131,6 +132,85 @@ def errores(salida):
     return ['    ' + re.sub(r'^::error[^:]*::', '', l) for l in err[:MAX_LINEAS]]
 
 
+# Una sola letra (Juan, 31-dic-2026: «la tipografía que tenemos que usar es la misma que utilizamos para el logo de Alma»).
+# El nombre de una letra se escribe solo en Alma/TemaReglas.swift; en las pantallas, Tema.titular, Tema.numero, Tema.letra o
+# las ayudas de cada parte. Sin cursivas: Montserrat va sin ella en la app. Jam Studio y el App Clip no llevan letras propias.
+LETRA_DONDE = {'Alma/TemaReglas.swift'}
+LETRA_FUERA = ('Pruebas/', 'JamStudio/', 'AlmaClip/')
+LETRA_SUELTA = [
+    (re.compile(r'cormorant', re.I), 'volvió Cormorant'),
+    (re.compile(r'\.custom\(\s*"|UIFont\(\s*name:\s*"|\.family:\s*"|CTFontCreateWithName\(\s*"'), 'una letra con su nombre escrito a mano'),
+    (re.compile(r'design:\s*\.serif\b|\.fontDesign\(\s*\.serif'), 'una letra con serifa del sistema'),
+    (re.compile(r'"[^"]*Λ'), 'el signo Λ escrito en un texto (VoiceOver, copiar y buscar no leerían «A»): escribe «ALMA» con Tema.rotulo'),
+    (re.compile(r'^(?=.*(?:Text\([^\n]*(?<!prefix\(1\))\.uppercased\(\)|\.textCase\(\.uppercase\)|Text\("[A-ZÁÉÍÓÚÑ]{3,}[A-ZÁÉÍÓÚÑ ·]*"\))).*(?:Tipo\.sans\(|Los4Estilo\.letra\(|TemaReglas\.letraTexto|TemaReglas\.etiqueta)'), 'un rótulo en mayúsculas sin la A del logo: usa Tema.rotulo'),
+    (re.compile(r'\.italic\(|\.traitItalic\b|\.italicSystemFont\('), 'una cursiva'),
+]
+DOBLES_LETRA = [
+    ('.font(.custom("Cormorant Garamond", size: 20))', True), ('.custom("Montserrat", size: 12)', True),
+    ('UIFont(name: "Georgia", size: t)', True), ('UIFontDescriptor(fontAttributes: [.family: "Montserrat"])', True),
+    ('.system(size: 30, design: .serif)', True), ('Text("voz").italic()', True),
+    ('Text("ΛLMΛ")', True), ('Text(t.uppercased()).font(Tipo.sans(11, .semibold))', True),
+    ('Text("HEALTH").font(.custom(TemaReglas.letraTexto, size: 11))', True), ('Text(t.uppercased()).font(Tema.rotulo(11))', False),
+    ('Text("iPad").font(Tipo.sans(11))', False), ('Text(s.prefix(1).uppercased() + s.dropFirst()).font(Tipo.sans(16))', False),
+    ('.font(Tema.titular(34))', False), ('.font(Tipo.serif(40))', False), ('.custom(TemaReglas.letraTexto, size: 12)', False),
+    ('.system(size: 12, design: .monospaced)', False),
+]
+
+
+def familias(ruta):
+    """Los nombres de familia (1 y 16) que trae un .ttf."""
+    import struct
+    d = open(ruta, 'rb').read()
+    tablas = {d[12 + 16 * i:16 + 16 * i]: struct.unpack('>II', d[20 + 16 * i:28 + 16 * i]) for i in range(struct.unpack('>H', d[4:6])[0])}
+    ini = tablas[b'name'][0]
+    cuantos, textos = struct.unpack('>HH', d[ini + 2:ini + 6])
+    out = set()
+    for i in range(cuantos):
+        plat, _, _, que, largo, pos = struct.unpack('>6H', d[ini + 6 + 12 * i:ini + 18 + 12 * i])
+        if plat == 3 and que in (1, 16):
+            out.add(d[ini + textos + pos:ini + textos + pos + largo].decode('utf-16-be'))
+    return out
+
+
+def una_letra():
+    malos = []
+    for linea, suelta in DOBLES_LETRA:
+        if any(r.search(linea) for r, _ in LETRA_SUELTA) != suelta:
+            malos.append('    la regla de la letra no reconoce su doble: %s' % linea)
+    for ruta in sorted(glob.glob(os.path.join(RAIZ, '**/*.swift'), recursive=True)):
+        rel = os.path.relpath(ruta, RAIZ)
+        if rel in LETRA_DONDE or rel.startswith(LETRA_FUERA):
+            continue
+        for n, linea in enumerate(open(ruta, encoding='utf-8').read().splitlines(), 1):
+            if linea.strip().startswith('//'):
+                continue
+            for r, que in LETRA_SUELTA:
+                if r.search(linea):
+                    malos.append('    %s:%d: %s. Usa Tema.titular, Tema.numero, Tema.rotulo o Tema.letra (la letra se elige solo en '
+                                 'TemaReglas.aDeTitulos).' % (rel, n, que))
+    # Lo que TemaReglas nombra tiene que venir en la app: si no, iOS pone la letra del sistema sin avisar.
+    carpeta = os.path.join(RAIZ, 'Alma/Recursos/Fuentes')
+    lista = re.search(r'UIAppFonts:\n((?:\s+- \S+\.ttf\n)+)', open(os.path.join(RAIZ, 'project.yml'), encoding='utf-8').read())
+    lista = re.findall(r'- (\S+\.ttf)', lista.group(1)) if lista else []
+    traidas = set()
+    for f in lista:
+        if os.path.exists(os.path.join(carpeta, f)):
+            traidas |= familias(os.path.join(carpeta, f))
+        else:
+            malos.append('    project.yml: UIAppFonts nombra %s y no está en Alma/Recursos/Fuentes.' % f)
+    for f in sorted(set(os.path.basename(x) for x in glob.glob(carpeta + '/*.ttf')) - set(lista)):
+        malos.append('    Alma/Recursos/Fuentes/%s pesa en la app y no está en UIAppFonts: agrégala o bórrala.' % f)
+    reglas = open(os.path.join(RAIZ, 'Alma/TemaReglas.swift'), encoding='utf-8').read()
+    caso = re.search(r'enum A: String, CaseIterable \{([^}]*)\}', reglas)
+    nombradas = re.findall(r'"([^"]+)"', caso.group(1)) if caso else []
+    if len(nombradas) != 2:
+        malos.append('    Alma/TemaReglas.swift: no encuentro las dos letras de «enum A» (si la renombraste, cámbiala en una_letra).')
+    for f in nombradas:
+        if f not in traidas:
+            malos.append('    Alma/TemaReglas.swift nombra la letra «%s» y ningún archivo de UIAppFonts la trae.' % f)
+    return malos
+
+
 def main():
     import yaml
     fallas, corridas, en_mac = [], 0, 0
@@ -179,6 +259,10 @@ def main():
     malos = piezas_unicas()
     if malos:
         fallas.append(('Una pieza por cosa', malos))
+    corridas += 1
+    malos = una_letra()
+    if malos:
+        fallas.append(('Una sola letra', malos))
     for f in glob.glob(os.path.join(RAIZ, '.github/workflows/*.yml')) + [os.path.join(RAIZ, 'project.yml')]:
         corridas += 1
         try:
@@ -200,6 +284,10 @@ if __name__ == '__main__':
     if '--avisos' in sys.argv:
         malos = avisos_legibles()
         print('\n'.join(['::error::Avisos legibles'] + malos) if malos else 'OK (avisos legibles)')
+        sys.exit(1 if malos else 0)
+    if '--letra' in sys.argv:
+        malos = una_letra()
+        print('\n'.join(['::error::Una sola letra'] + malos) if malos else 'OK (una sola letra)')
         sys.exit(1 if malos else 0)
     if '--piezas' in sys.argv:
         malos = piezas_unicas()

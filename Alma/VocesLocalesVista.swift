@@ -40,7 +40,7 @@ struct VocesLocalesVista: View {
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Voces")
-                            Text("locales").italic()
+                            Text("locales")
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
                         Text("Con qué voz hablan Claudio local, Maricarmen y Alma cuando falla la señal o no hay créditos de ElevenLabs: voces neurales que trabajan en tu iPhone, sin internet ni créditos. Primero la voz gratis (Pocket); si una frase falla, Kokoro. La voz del iPhone solo si las dos fallan, y queda anotado por qué. Abajo, en «Escuchar las voces», las oyes todas y con «Usar» se la pones a quien quieras.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)

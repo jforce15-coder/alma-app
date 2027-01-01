@@ -216,10 +216,25 @@ jobs:
           fi
           xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
           /tmp/solo-texto
-      # Sonidos de Alma (Decisión 158 del Hub, familia Madera tibia): cuándo suena y calla cada uno, y los 9 WAV (los de barra < 0,30 s).
+      # Sonidos de Alma (Decisión 158 del Hub, familia Cristal): cuándo suena y calla cada uno, y los 9 WAV (los de barra < 0,30 s).
       - name: Probar Sonidos de Alma
         if: env.SUBIR != 'true'
         run: xcrun swiftc Alma/SonidosReglas.swift Pruebas/Sonidos/main.swift -o /tmp/sonidos && /tmp/sonidos
+      # La vibración del menú (Juan, 31-dic-2026: «se tiene que sentir el tic, tic, tic»). Qué se siente lo decide TactilReglas.
+      # Lo que no se puede escribir: otro camino que el generador de iOS (los demás vibran aunque la vibración del iPhone esté
+      # apagada), tocar la sesión de audio (con el micrófono abierto iOS la calla, y así se queda) o recibirla sin preguntar quién.
+      - name: Probar la vibración del menú
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -vE '^ *///' Alma/Tactil.swift | grep -nE 'AVAudioSession|SesionAudio|AudioServices|CHHapticEngine\(\)|navigator'; then
+            echo "::error file=Alma/Tactil.swift::La vibración del menú sale solo de los generadores de iOS y no toca la sesión de audio."; exit 1
+          fi
+          awk '/case "tactil":/,/case "isla":/' Alma/Puente.swift | grep -q 'TactilReglas.deja(host: m.frameInfo.securityOrigin.host, principal: m.frameInfo.isMainFrame, aLaVista: w === web' \
+            || { echo "::error file=Alma/Puente.swift::El puente «tactil» pasa por TactilReglas.deja: solo la página del Hub a la vista, nunca una ajena ni un marco."; exit 1; }
+          [ "$(grep -rn 'Tactil.shared.recibir(' Alma Clubs Moments --include=*.swift | wc -l | tr -d ' ')" = "1" ] \
+            || { echo "::error::A Tactil.shared.recibir solo lo llama el puente, detrás de TactilReglas.deja."; exit 1; }
+          xcrun swiftc Alma/TactilReglas.swift Pruebas/Tactil/main.swift -o /tmp/tactil
+          /tmp/tactil
       # Latido del socket (guardia 10-dic-2026, cortes 1002 y 1006): sin audio del micrófono, la app manda un trocito de
       # silencio cada 2 s para que ElevenLabs no cierre la conversación. Lógica pura.
       - name: Probar el latido del socket
@@ -806,7 +821,7 @@ jobs:
           /tmp/ordenar
 
       # Liberar espacio (Juan, 18-dic-2026): lo que sobra en grupos (Clase › carpeta › subcarpeta › año) con conteo, espacio y
-      # muestra; nunca recuerdos ni lo que la persona tomó. Incluye la prueba de que una foto protegida nunca entra a un grupo.
+      # muestra, en un mosaico de carpetas (Juan eligió C el 31-dic-2026); nunca recuerdos ni lo que la persona tomó. Incluye la prueba de que una foto protegida nunca entra a un grupo.
       - name: Probar Liberar espacio
         if: env.SUBIR != 'true'
         run: |
@@ -2090,7 +2105,10 @@ jobs:
         run: |
           xcrun swiftc Alma/SesionesReglas.swift Alma/TemaReglas.swift Pruebas/Tema/main.swift -o /tmp/tema
           /tmp/tema
+          xcrun swiftc Pruebas/LetraRotulos/main.swift -o /tmp/letrarotulos
+          /tmp/letrarotulos
           python3 -I .github/revisar-local.py --avisos
+          python3 -I .github/revisar-local.py --letra
           grep -q 'activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::la tarjeta de la pantalla bloqueada usa el negro de la isla de TemaReglas (isla, islaVelo): es el fondo que revisa la prueba"; exit 1; }
           grep -q 'Alma/TemaReglas.swift' project.yml && grep -q 'Alma/Tema.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila Alma/TemaReglas.swift y Alma/Tema.swift (la letra legible de la isla)"; exit 1; }
           grep -q 'PildoraTitulo(texto: b, fondo:' IslaAlma/IslaAlma.swift && grep -q 'PildoraTitulo(texto:' Alma/LlamadaVista.swift || { echo "::error::el botón de la isla y la pestaña de la llamada son PildoraTitulo (al centro, se encoge y corta con «…»)"; exit 1; }

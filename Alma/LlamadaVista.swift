@@ -45,7 +45,7 @@ struct LlamadaVista: View {
                     // Alma te sigue (Juan, 11-dic-2026): el iconito de la cámara, chiquito, solo con el estabilizador conectado.
                     IconitoCamara()
                     Spacer()
-                    Text(voz.agente == .claudio ? "CLAUDIO" : "ALMA").tracking(3.5).font(.custom("Montserrat", size: 11).weight(.medium))
+                    Text(voz.agente == .claudio ? "CLAUDIO" : "ALMA").tracking(3.5).font(Tema.rotulo(11))
                     Spacer()
                     // Audio de la llamada (Juan, 17-nov-2026): el micrófono y la salida (AudioLlamada.swift).
                     Button { verAudio = true } label: {
@@ -71,7 +71,7 @@ struct LlamadaVista: View {
                             // Voz local esperando al Hub: «Pensando…» con los puntos que avanzan y, pasados 8 s, «Sigo en eso…».
                             if let p = pensandoAhora { PensandoTexto(texto: p.texto, quieto: sinMovimiento) } else { Text(estadoTexto) }
                         }
-                            .font(.custom("Cormorant Garamond", size: conTarjeta ? 26 : 34).italic())
+                            .font(Tema.titular(conTarjeta ? 26 : 34))
                             .foregroundStyle(.white)
                             .contentTransition(.opacity)
                             .animation(.easeInOut(duration: 0.3), value: estadoTexto)
@@ -97,7 +97,7 @@ struct LlamadaVista: View {
                     Button { voz.colgar() } label: {
                         HStack(spacing: 12) {
                             Circle().fill(Color.almaCoral).frame(width: 7, height: 7)
-                            Text("TERMINAR").tracking(2.4).font(.custom("Montserrat", size: 12).weight(.semibold))
+                            Text("TERMINAR").tracking(2.4).font(Tema.rotulo(12))
                         }
                         .padding(.leading, 22).padding(.trailing, 26).frame(height: 54)
                         .background(Capsule().fill(Color(red: 0.18, green: 0.19, blue: 0.19)))
@@ -111,7 +111,7 @@ struct LlamadaVista: View {
                 }
                 .buttonStyle(.plain)
                 Text(conTarjeta ? "Toca la tarjeta para ver más · la llamada sigue" : "Dos toques en tu anillo: pausa · otros dos: sigue")
-                    .font(.custom("Montserrat", size: 11)).foregroundStyle(.white.opacity(0.7)).padding(.top, conTarjeta ? 8 : 12)
+                    .font(.custom(TemaReglas.letraTexto, size: 11)).foregroundStyle(.white.opacity(0.7)).padding(.top, conTarjeta ? 8 : 12)
             }
             .padding(.horizontal, conTarjeta ? 12 : 24).padding(.vertical, 18)
             .animation(sinMovimiento ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.86), value: voz.tarjetaVista)
@@ -141,7 +141,7 @@ struct LlamadaVista: View {
                 // Con la tarjeta, una sola frase de una línea: lo demás ya se ve en la tarjeta.
                 ForEach(Array(voz.lineas.filter { !$0.alma || !voz.conKaraoke }.suffix(conTarjeta ? 1 : 2))) { l in
                     Text(l.texto).lineLimit(conTarjeta ? 1 : 2).truncationMode(.head)
-                        .font(l.alma ? .custom("Cormorant Garamond", size: 20) : .custom("Montserrat", size: 14))
+                        .font(l.alma ? Tema.titular(20, .regular) : .custom(TemaReglas.letraTexto, size: 14))
                         .foregroundStyle(.white.opacity(l.alma ? 0.95 : 0.7))
                         .frame(maxWidth: .infinity, alignment: l.alma ? .leading : .trailing)
                         .multilineTextAlignment(l.alma ? .leading : .trailing)
@@ -206,7 +206,7 @@ struct AvisoVolumenVista: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "speaker.slash.fill").foregroundStyle(Color.almaCoral)
-            Text(LlamadaContinua.textoVolumenBajo).font(.custom("Montserrat", size: 13).weight(.medium)).foregroundStyle(.white)
+            Text(LlamadaContinua.textoVolumenBajo).font(.custom(TemaReglas.letraTexto, size: 13).weight(.medium)).foregroundStyle(.white)
             Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.8))
         }
         .padding(.horizontal, 18).frame(height: 44)
@@ -256,7 +256,7 @@ struct KaraokeCaja: View {
             }
             Text(renglon).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .font(.custom("Cormorant Garamond", size: chica ? 19 : 22))
+        .font(Tema.titular(chica ? 19 : 22))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20).padding(.vertical, chica ? 10 : 16)
         .background { if oscura { KaraokeCaja.fondoOscuro } else { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.14)) } }

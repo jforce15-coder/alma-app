@@ -665,7 +665,7 @@ struct MiVozVista: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Mi")
-                    Text("voz").italic()
+                    Text("voz")
                 }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityElement(children: .ignore).accessibilityLabel("Mi voz").accessibilityAddTraits(.isHeader)
                 Text("Tu primera grabación: 10 segundos de tono de sala (el silencio del cuarto) y 5 frases leídas. Cada toma te dice si sirvió y qué corregir. Tu voz se queda en este aparato.")
                     .font(Tipo.sans(13)).foregroundStyle(.secondary)

@@ -128,6 +128,31 @@ enum LiberarEspacioReglas {
         }
     }
 
+    // MARK: - El mosaico de carpetas (Juan eligió C el 31-dic-2026 en el banco «Liberar espacio por grupos»)
+
+    /// Las celdas del mosaico, como Fotos › Álbumes: cada carpeta (o año) de cada clase, en el orden de los grupos. Solo cambia
+    /// cómo se ve: son los MISMOS grupos de `grupos(…)` y juntos tienen las mismas fotos.
+    static func celdas(_ gs: [Grupo]) -> [Grupo] { gs.flatMap { $0.hijos.isEmpty ? [$0] : $0.hijos } }
+
+    /// Lo que se abre al tocar una celda: sus carpetas de adentro (subcarpetas o años), si hay más de una; si no, [] y se
+    /// abren sus fotos. Una carpeta con una sola adentro no obliga a tocar dos veces lo mismo.
+    static func adentro(_ g: Grupo) -> [Grupo] { g.hijos.count == 1 ? adentro(g.hijos[0]) : g.hijos }
+
+    /// El nombre corto de una celda: «Capturas › 2026», «Repetidas › Casa y diseño».
+    static func corto(_ g: Grupo) -> String {
+        let clase = String((g.ruta.first ?? "").prefix { $0 != " " })
+        return g.ruta.count < 2 ? clase : clase + " › " + g.titulo
+    }
+
+    /// El grupo de ahora con esa ruta (lo guardado o ya movido sale), o nil si ya no queda nada en él.
+    static func buscar(_ id: String, en gs: [Grupo]) -> Grupo? {
+        for g in gs {
+            if g.id == id { return g }
+            if id.hasPrefix(g.id + " › "), let h = buscar(id, en: g.hijos) { return h }
+        }
+        return nil
+    }
+
     /// Lo que se suma de una lista de grupos (la cabeza de la pantalla).
     static func total(_ gs: [Grupo]) -> (cantidad: Int, bytes: Int64) {
         (gs.reduce(0) { $0 + $1.cantidad }, gs.reduce(0) { $0 + $1.bytes })

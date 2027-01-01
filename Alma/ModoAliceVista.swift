@@ -86,7 +86,7 @@ struct ModoAliceVista: View {
                     Image(systemName: a.estado == .pausado ? "pause" : a.hablando ? "waveform" : "ear")
                         .font(.system(size: 22, weight: .medium)).foregroundStyle(a.hablando ? Tinta.peach : Tinta.suave)
                     Text(a.estado == .pausado ? "En pausa" : a.hablando ? "Alma habla" : "Te escucho")
-                        .font(Tipo.sans(11, .semibold)).tracking(1.6).textCase(.uppercase).foregroundStyle(Tinta.suave)
+                        .font(Tema.rotulo(11)).tracking(1.6).textCase(.uppercase).foregroundStyle(Tinta.suave)
                 }
             }
             .frame(height: 300)
@@ -158,7 +158,7 @@ struct ModoAliceVista: View {
             }.accessibilityLabel("Apagar el Modo Alice y volver")
             Spacer()
             if grande { Text(titulo).font(Tipo.sans(19, .semibold)) }
-            else { Text(titulo).font(Tipo.sans(12.5, .medium)).tracking(1.8).textCase(.uppercase).foregroundStyle(Tinta.suave) }
+            else { Text(titulo).font(Tema.rotulo(12.5)).tracking(1.8).textCase(.uppercase).foregroundStyle(Tinta.suave) }
             Spacer()
             Button { ajustes = true } label: {
                 Image(systemName: "ellipsis").font(.system(size: 18, weight: .medium)).frame(width: 44, height: 44)
@@ -210,7 +210,7 @@ struct ModoAliceVista: View {
             avisos
             RutaAlice(a: a, blanca: true).padding(.horizontal, 16)
             Button { soloOido = false } label: {
-                Text("Ver lo que va diciendo ›").font(Tipo.sans(12.5, .medium)).tracking(1.8).textCase(.uppercase)
+                Text("Ver lo que va diciendo ›").font(Tema.rotulo(12.5)).tracking(1.8).textCase(.uppercase)
                     .foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, minHeight: 48)
             }.buttonStyle(.plain).padding(.bottom, 6)
         }
