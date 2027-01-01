@@ -220,6 +220,21 @@ jobs:
       - name: Probar Sonidos de Alma
         if: env.SUBIR != 'true'
         run: xcrun swiftc Alma/SonidosReglas.swift Pruebas/Sonidos/main.swift -o /tmp/sonidos && /tmp/sonidos
+      # La vibración del menú (Juan, 31-dic-2026: «se tiene que sentir el tic, tic, tic»). Qué se siente lo decide TactilReglas.
+      # Lo que no se puede escribir: otro camino que el generador de iOS (los demás vibran aunque la vibración del iPhone esté
+      # apagada), tocar la sesión de audio (con el micrófono abierto iOS la calla, y así se queda) o recibirla sin preguntar quién.
+      - name: Probar la vibración del menú
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -vE '^ *///' Alma/Tactil.swift | grep -nE 'AVAudioSession|SesionAudio|AudioServices|CHHapticEngine\(\)|navigator'; then
+            echo "::error file=Alma/Tactil.swift::La vibración del menú sale solo de los generadores de iOS y no toca la sesión de audio."; exit 1
+          fi
+          awk '/case "tactil":/,/case "isla":/' Alma/Puente.swift | grep -q 'TactilReglas.deja(host: m.frameInfo.securityOrigin.host, principal: m.frameInfo.isMainFrame, aLaVista: w === web' \
+            || { echo "::error file=Alma/Puente.swift::El puente «tactil» pasa por TactilReglas.deja: solo la página del Hub a la vista, nunca una ajena ni un marco."; exit 1; }
+          [ "$(grep -rn 'Tactil.shared.recibir(' Alma Clubs Moments --include=*.swift | wc -l | tr -d ' ')" = "1" ] \
+            || { echo "::error::A Tactil.shared.recibir solo lo llama el puente, detrás de TactilReglas.deja."; exit 1; }
+          xcrun swiftc Alma/TactilReglas.swift Pruebas/Tactil/main.swift -o /tmp/tactil
+          /tmp/tactil
       # Latido del socket (guardia 10-dic-2026, cortes 1002 y 1006): sin audio del micrófono, la app manda un trocito de
       # silencio cada 2 s para que ElevenLabs no cierre la conversación. Lógica pura.
       - name: Probar el latido del socket
