@@ -96,6 +96,8 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   const dice = async h => { const p = await abrir('<main>' + h + '</main>'), r = await manos(p, 'leer'), l = r.elementos; await p.close(); return l ? l.some(x => x.includes('(dato sensible: lo escribe Juan)')) : r.te_toca === true; };   // con un código a la vista, la página entera espera a Juan
   for (const t of CASOS.campos_de_juan) for (const h of como(t)) if (!(await dice(h))) mal.push(h);
   for (const t of CASOS.campos_no) for (const h of como(t)) if (await dice(h)) mal.push('de más: ' + h);
+  for (const h of CASOS.paginas_de_juan) if (!(await dice(h))) mal.push(h.slice(0, 120));
+  for (const h of CASOS.paginas_no) if (await dice(h)) mal.push('de más: ' + h.slice(0, 120));
   if (!(await dice('<input name="otc" aria-label="Code">'))) mal.push('Code con name=otc');
   if (!(await dice('<textarea aria-label="Secret Recovery Phrase"></textarea>'))) mal.push('la frase en un cuadro grande');
   for (const h of ['<input name="code" aria-label="Código postal">', '<input name="code" aria-label="Cupón">', '<textarea aria-label="Code"></textarea>', '<textarea aria-label="Mensaje de texto"></textarea>']) if (await dice(h)) mal.push('de más: ' + h);
