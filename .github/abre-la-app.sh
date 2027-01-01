@@ -29,7 +29,7 @@ elige() { xcrun simctl list devices available -j | python3 -c "import json,sys;d
 saca() {   # aparato, nombre, pantalla, avatar elegido (vacío = primera vez)
   D="$(xcrun simctl get_app_container "$U" "$ID" data)/Library/Application Support/Escaneo"; mkdir -p "$D"; rm -f "$D/estandar"
   [ -z "$4" ] || printf %s "$4" > "$D/estandar"
-  P=$(SIMCTL_CHILD_CAPTURA_FIGURA="$PWD/${6:-juguete.almafigura}" SIMCTL_CHILD_CAPTURA_USA="${7:-0}" SIMCTL_CHILD_CAPTURA_CON="${5:-0}" SIMCTL_CHILD_CAPTURA="$3" xcrun simctl launch --terminate-running-process "$U" "$ID" | awk '{print $2}'); sleep 45
+  P=$(SIMCTL_CHILD_CAPTURA_FIGURA="$PWD/${6:-juguete.almafigura}" SIMCTL_CHILD_CAPTURA_USA="${7:-0}" SIMCTL_CHILD_CAPTURA_TAPA="${8:-0}" SIMCTL_CHILD_CAPTURA_CON="${5:-0}" SIMCTL_CHILD_CAPTURA="$3" xcrun simctl launch --terminate-running-process "$U" "$ID" | awk '{print $2}'); sleep 45
   # Una Mac lenta tarda en dibujar el primer cuadro: si la captura sale lisa (pesa menos de 150 KB), se espera y se repite.
   for v in 1 2 3 4 5; do
     xcrun simctl io "$U" screenshot "capturas/$1-$2.png" >/dev/null 2>&1 || echo "sin captura: $1-$2"
@@ -39,17 +39,28 @@ saca() {   # aparato, nombre, pantalla, avatar elegido (vacío = primera vez)
   kill -0 "$P" 2>/dev/null && echo "$1-$2: abierta" || echo "$1-$2: se cerró"
   xcrun simctl terminate "$U" "$ID" 2>/dev/null || true; sleep 1
 }
-python3 .github/juguete.py juguete.almafigura
-for a in iPhone; do
+python3 .github/juguete.py juguete.almafigura; python3 .github/juguete.py sin-short.almafigura sin
+for a in iPad iPhone; do
   if [ "$a" = SE ]; then U=$(xcrun simctl create chico com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation 2>/dev/null) || { echo "sin SE"; continue; }; else U=$(elige "$a"); fi
   xcrun simctl boot "$U" || { echo "$a no prende"; continue; }; xcrun simctl bootstatus "$U" -b >/dev/null
   xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 || true
   xcrun simctl install "$U" "$APP"
-  saca "$a" 0-calienta salud hombre
-  saca "$a" 1-s200-acostado escena-acostado mujer 1 juguete.almafigura 2
-  saca "$a" 2-s100-acostado escena-acostado mujer 1 juguete.almafigura 1
-  saca "$a" 3-cuenta cuenta mujer 1 juguete.almafigura 1
-  saca "$a" 4-cuenta-escena cuenta-escena mujer 1 juguete.almafigura 1
+  F=juguete.almafigura
+  saca "$a" 0-figura figura mujer 1 $F 1
+  if [ "$a" = iPad ]; then
+    saca "$a" 1-health escena mujer 1 $F 1
+    saca "$a" 2-body escena mujer 1 $F 2
+    saca "$a" 3-health-acostado escena-acostado mujer 1 $F 1
+    saca "$a" 4-body-acostado escena-acostado mujer 1 $F 2
+  else
+    saca "$a" 1-health escena mujer 1 $F 1
+    saca "$a" 2-body escena mujer 1 $F 2
+    saca "$a" 3-tapa salud mujer 1 $F 0 1
+    saca "$a" 4-tapa-masdatos masdatos mujer 1 $F 0 1
+    saca "$a" 5-tapa-detalle detalle mujer 1 $F 0 1
+    saca "$a" 6-cuenta cuenta mujer 1 $F 1
+    saca "$a" 7-sin-short figura mujer 1 sin-short.almafigura 0
+  fi
   xcrun simctl shutdown "$U" || true
 done
 ls -la capturas

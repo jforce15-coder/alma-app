@@ -140,6 +140,12 @@ extension Color {
 /// Solo en la rama de capturas (nunca en main): abre directo la pantalla que dice CAPTURA, en el simulador.
 private struct RaizCaptura: View {
     var body: some View {
+        pantalla.onAppear {
+            // Como si Alma dejara de estar al frente: lo del cuerpo se tapa.
+            if ProcessInfo.processInfo.environment["CAPTURA_TAPA"] == "1" { Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil) } }
+        }
+    }
+    @ViewBuilder private var pantalla: some View {
         switch ProcessInfo.processInfo.environment["CAPTURA"] {
         case "salud": SaludVista()
         case "figura": SaludVista().onAppear {
@@ -163,9 +169,18 @@ private struct RaizCaptura: View {
                 EscenaSalud.shared.captura(Double(e["CAPTURA_USA"] ?? "") ?? 1, acostado: e["CAPTURA"] == "escena-acostado")
             }
         case "mejorar": EscaneoVista()
+        case "masdatos", "detalle": DatosCaptura()
         case "cuenta", "cuenta-escena": CambiaCuenta()
         default: ContentView()
         }
+    }
+}
+
+/// «Más datos» o el detalle del ritmo.
+private struct DatosCaptura: View {
+    @StateObject private var m = SaludModelo()
+    var body: some View {
+        if ProcessInfo.processInfo.environment["CAPTURA"] == "detalle" { Color.white.sheet(isPresented: .constant(true)) { DetalleVista(m: m, medida: .ritmo, conectar: {}) } } else { SaludMasDatos(m: m) }
     }
 }
 
@@ -188,6 +203,9 @@ private struct CambiaCuenta: View {
             try? await Task.sleep(for: .seconds(8))
             let abierta = salud || EscenaSalud.shared.montada
             try? await Task.sleep(for: .seconds(4))
+            // Una figura a medio traer justo cuando cambia la cuenta.
+            CuerpoPropioModelo.shared.trae(URL(fileURLWithPath: ProcessInfo.processInfo.environment["CAPTURA_FIGURA"] ?? ""))
+            let traia = CuerpoPropioModelo.shared.trayendo
             SaludCuenta.falsa = "otra@ejemplo.com"; SaludCuenta.cambio(desde: "uno@ejemplo.com")
             try? await Task.sleep(for: .seconds(3))
             SaludCuenta.falsa = nil
@@ -196,7 +214,8 @@ private struct CambiaCuenta: View {
             try? await Task.sleep(for: .seconds(2))
             let w = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
             let encima = w?.presentedViewController != nil
-            dice = "abierta \(abierta)\nsigue \(salud || EscenaSalud.shared.montada)\nencima \(encima)\notra cuenta \(pudo)"
+            let c = CuerpoPropioModelo.shared, disco = FileManager.default.fileExists(atPath: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("CuerpoPropio/nueva.almafigura").path)
+            dice = "traía \(traia)\nen memoria \(c.nueva != nil || c.figura != nil || c.trayendo)\nen disco \(disco)\nabierta \(abierta)\nsigue \(salud || EscenaSalud.shared.montada)\nencima \(encima)\notra cuenta \(pudo)"
         }
     }
 }
