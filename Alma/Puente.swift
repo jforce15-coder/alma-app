@@ -441,7 +441,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             EscenaSalud.shared.avisaCorte = { [weak self] in self?.responder("AlmaSaludEscena.corta", [true], seguro: true) }
             if !EscenaSalud.shared.pedir(d["meta"], banda: d["banda"], lado: d["lado"]) { responder("AlmaSaludEscena.no", [true], seguro: true) }
         case "salud":
-            guard SaludCuenta.puede else { responder("AlmaSalud.datos", [["permiso": false]]); return }
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { responder("AlmaSalud.datos", [["permiso": false]]); return }   // como camara_salud: solo la página principal
             Salud.shared.manejar(d["que"] as? String ?? "leer") { [weak self] datos in self?.responder("AlmaSalud.datos", [datos]) }
         default: break
         }
