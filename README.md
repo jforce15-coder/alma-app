@@ -14,6 +14,8 @@ Navegador con Alma integrada: abre cualquier página (las apps de Spacio AM, Git
   mensaje desde mi teléfono a Gabriel que voy tarde», «llévame a la oficina en Waze», «sube el brillo». Con señal y sin ella, en la voz local, el
   Modo calle y sin internet (`Alma/Telefono.swift`, reglas en `Alma/TelefonoReglas.swift`). Alma nunca llama ni manda sola: iOS pregunta «¿Llamar?» y el
   mensaje queda escrito para que la persona toque Enviar. «Llama a Gabriel» o «mándale un WhatsApp a Flor» sin «desde mi teléfono» siguen al Hub.
+- **Vibración del menú**: la página del Hub pide un tic suave por cada opción que pasa y un golpe firme al elegir (`Alma/Tactil.swift`, reglas en
+  `Alma/TactilReglas.swift`). Como mucho 24 por segundo, se apaga sola, respeta la vibración del iPhone y no toca el audio.
 - **Controles de Alma** en el Centro de control (iOS 18): Alma, Moment, Jam Studio, Navegador, Mensajes, Modo calle, Traducir, Sala, Ordenar y Nota rápida. Qué abre cada uno: `Alma/ControlesReglas.swift`; los botones: `IslaAlma/ControlesAlma.swift`.
 - En la pantalla de inicio se llama **Alma**; la ficha de App Store Connect es «Alma by Spacio AM».
 
