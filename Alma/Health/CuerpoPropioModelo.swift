@@ -125,7 +125,8 @@ final class CuerpoPropioLeida: Identifiable, Sendable {
 /// el archivo puede llegar («Compartir → Alma») antes de que Health esté abierta.
 @MainActor final class CuerpoPropioModelo: ObservableObject {
     static let shared = CuerpoPropioModelo()
-    private init() {}
+    /// Nace al abrir la app (AlmaApp): la que se trajo y nadie aceptó, porque la app se cerró antes, no espera a que alguien entre a Health.
+    private init() { CuerpoPropioGuardado.borra(.nueva) }
 
     @Published private(set) var figura: CuerpoPropioLeida?
     /// Todavía no se sabe si hay figura: la portada espera un instante en vez de enseñar otro cuerpo y cambiarlo.

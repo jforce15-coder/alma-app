@@ -152,6 +152,19 @@ for piel in claras {
 }
 di(mira(maniqui(piel: claras[0], top: tela, short: (196, 150, 124))).0 == .busto, "un short del color de la piel no cuenta")
 di(mira(maniqui(piel: claras[0], top: tela, short: tela, fondo: (30, 30, 32))).0 == .busto, "con el fondo igual de oscuro no se sabe: solo el busto")
+// Con luz fría o en sombra la piel pierde su color y se parece a una tela: sin piel reconocida en brazos y piernas, solo el busto.
+for fria in [(52, 48, 47), (30, 27, 26), (110, 104, 112), (140, 130, 142)] as [Color] {
+    for (que, t, s) in [("sin nada", nil, nil), ("sin short", tela, nil), ("sin la parte de arriba", nil, tela), ("vestido", tela, tela)] as [(String, Color?, Color?)] {
+        let (v, q) = mira(maniqui(piel: fria, top: t, short: s, cara: claras[0]))
+        di(v == .busto && limpioAbajo(q), "\(que), con la piel en \(fria) por la luz: solo el busto")
+    }
+    di(mira(maniqui(piel: fria, top: nil, short: nil)).0 == nil, "con la cara también en \(fria), no se abre")
+    for (que, x, y) in [("un brazo", 0.17...0.29, 0.32...0.68), ("el otro brazo", 0.71...0.83, 0.32...0.68), ("una pierna", 0.30...0.48, 0.81...1.0), ("la otra pierna", 0.52...0.70, 0.81...1.0)] {
+        var p = maniqui(piel: claras[0], top: tela, short: tela)
+        for f in 0..<mh where y.contains(Double(f) / Double(mh)) { for c in 0..<ma where x.contains(Double(c) / Double(ma)) { let i = (f * ma + c) * 4; p[i] = UInt8(fria.0); p[i + 1] = UInt8(fria.1); p[i + 2] = UInt8(fria.2) } }
+        di(mira(p).0 == .busto, "con \(que) en \(fria), solo el busto")
+    }
+}
 di(mira(maniqui(piel: (120, 120, 120), top: nil, short: nil)).0 == nil, "en blanco y negro, o sin cara en su lugar, no se abre")
 di(mira(maniqui(piel: claras[0], top: tela, short: tela, cara: fondo)).0 == nil && mira([UInt8](repeating: 9, count: 400), 10, 10).0 == nil && mira([], ma, mh).0 == nil && mira([], 0, 0).0 == nil, "otra forma u otro tamaño no se abre")
 do {

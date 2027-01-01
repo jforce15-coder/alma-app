@@ -197,7 +197,8 @@ enum CuerpoPropioReglas {
         return ["ropa", "prenda", "prendas", "short", "top", "camisa", "playera", "desnudo"].contains(String(p))
     }
     enum Visto { case entero, busto }
-    /// La foto lista para verse. Con la cara en su lugar y tela en el pecho, la cadera y los muslos, queda como vino. Si falta tela en
+    /// La foto lista para verse. Con la cara en su lugar, tela en el pecho, la cadera y los muslos, y piel a la vista en los dos brazos
+    /// y las dos piernas (así se sabe que lo oscuro es tela y no la luz), queda como vino. Si falta tela en
     /// alguno, del busto para abajo se borra de los datos mismos, así ninguna pantalla puede enseñarlo. Si ni la cara está donde
     /// debe, no se sabe qué se vería y la figura no se abre. En la duda se enseña menos: una ropa clara o de color cálido también
     /// deja solo el busto. `px`: RGBA, 4 por punto, la fila de arriba primero.
@@ -220,7 +221,9 @@ enum CuerpoPropioReglas {
         let puesta = [(0.36...0.64, 0.38...0.60), (0.34...0.66, 0.665...0.70), (0.34...0.46, 0.70...0.77), (0.55...0.67, 0.70...0.77)].allSatisfy { parte($0.0, $0.1, tela) > 0.95 }
         // Con el fondo igual de oscuro no se distingue la tela de la sombra.
         let fondo = [0.0...0.06, 0.94...1.0].allSatisfy { parte($0, 0.60...0.80, tela) < 0.05 }
-        if puesta, fondo { return .entero }
+        let piernas = 0.84...0.96, brazos = 0.47...0.57
+        let conPiel = [(0.17...0.28, brazos), (0.72...0.83, brazos), (0.32...0.40, piernas), (0.58...0.67, piernas)].allSatisfy { parte($0.0, $0.1, piel) > 0.5 && parte($0.0, $0.1, tela) < 0.05 }
+        if puesta, fondo, conPiel { return .entero }
         borraAbajo(&px, ancho: ancho, alto: alto)
         return .busto
     }

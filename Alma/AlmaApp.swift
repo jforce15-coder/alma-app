@@ -12,6 +12,7 @@ struct AlmaApp: App {
 
     init() {
         EscaneoModelo.limpiaRestos()   // fotos a medias de un escaneo que se cortó
+        _ = CuerpoPropioModelo.shared   // la figura que se trajo y nadie aceptó se borra al abrir
         // Con un anillo ya conectado antes, se retoma la conexión desde el arranque (también si iOS despierta la app por él).
         if Anillo.hayGuardado { _ = Anillo.shared; _ = AnilloAlma.shared }   // AnilloAlma: lo que Alma sabe del anillo (batería, pasos, ritmo)
         // Llave del anillo (LlaveAnillo.swift): encendida, Alma empieza cerrada y se abre con el anillo cerca o con Face ID.

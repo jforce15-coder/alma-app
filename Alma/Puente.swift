@@ -431,7 +431,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "fotosContactos":   // la bandeja del Hub: los números sin foto → la foto del contacto que coincide (FotosContactosIOS.swift, Hub #567 T4)
             FotosContactosLector.shared.buscar(d["numeros"] as? [Any] ?? []) { [weak self] r in self?.responder("AlmaFotosCt.evento", [r]) }
         case "health":   // Health es nativo (Health/SaludVista.swift): se abre encima de la página
-            guard SaludCuenta.puede else { return }   // Health es solo de Juan, también en la app
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { return }   // Health es solo de Juan, también en la app; como camara_salud: solo la página principal
             NotificationCenter.default.post(name: .abrirSalud, object: nil)
             responder("AlmaHealth.abierto", [true])
         case "camara_salud":   // La cámara baja a Health dentro del inicio (Health/EscenaSalud.swift): { meta: 0 | 1 | 2, banda, lado } · { que: "carga" }

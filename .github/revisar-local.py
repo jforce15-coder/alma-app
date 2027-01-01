@@ -18,8 +18,8 @@ YML = os.path.join(RAIZ, '.github/workflows/testflight.yml')
 MAC = shutil.which('xcrun') is not None
 MAX_FLUJO = 510000   # un poco antes del tope de GitHub
 SOLO_MAC = re.compile(r'^\s*(xcrun\b|curl\b|tar\b|echo .*\|\s*shasum\b|shasum\b|/tmp/[\w.-]+(\s|$)|sudo\b|xcodebuild\b|brew\b)')
-# El paso del Ecosistema (.github/ecosistema.py) también tiene sustancia: corre aquí sin lo que pide la Mac.
-SUSTANCIA = re.compile(r'\b(grep|awk|test|\[)\b|\.github/ecosistema\.py\b')
+# El paso del Ecosistema (.github/ecosistema.py) y los de Health (.github/salud-revisa.sh) también tienen sustancia: corren aquí sin lo que pide la Mac.
+SUSTANCIA = re.compile(r'\b(grep|awk|test|\[)\b|\.github/ecosistema\.py\b|\.github/salud-revisa\.sh\b')
 MAX_LINEAS = 20
 
 # Avisos legibles (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra). Dentro de estas vistas de aviso la letra
