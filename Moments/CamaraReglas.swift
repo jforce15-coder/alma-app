@@ -64,6 +64,8 @@ enum CamaraReglas {
         /// La zona horaria del teléfono al grabar un Moment («America/Guatemala»): su Session dice «por la tarde» con la hora de
         /// allá aunque después se mire desde otro país. nil en los de antes (se usa la de ahora).
         var zona: String? = nil
+        /// El Moment ya está en la app Fotos: el identificador de su copia (MomentsGuardadoReglas). nil: todavía no.
+        var enFotos: String? = nil
     }
 
     /// La grabación base de un Moment: su archivo dentro del rollo, tal como salió de la cámara, y con qué se grabó.

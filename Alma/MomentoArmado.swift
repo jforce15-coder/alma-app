@@ -66,6 +66,7 @@ enum MomentArmado {
         var anterior: [UInt8]?
         var valores: [Double] = []
         for k in 0 ... n {
+            if Task.isCancelled { break }
             let t = CMTime(seconds: min(dur - 0.01, Double(k) * paso), preferredTimescale: 600)
             let gris = (try? await g.image(at: t).image).map(Self.gris)
             if k > 0 { valores.append(anterior.flatMap { x in gris.map { M.diferencia(x, $0) } } ?? 0) }
@@ -135,17 +136,90 @@ enum MomentArmado {
         let mejor = paraMandar ? nil : AVAssetExportSession(asset: armado.comp, presetName: AVAssetExportPresetHEVCHighestQuality)
         guard let s = mejor ?? AVAssetExportSession(asset: armado.comp, presetName: AVAssetExportPresetHighestQuality) else { throw Falla.exportar("el teléfono no deja exportar") }
         s.videoComposition = armado.imagen
-        let salida = FileManager.default.temporaryDirectory.appendingPathComponent("camara-moment-\(UUID().uuidString).mov")
-        if #available(iOS 18.0, *) {
-            try await s.export(to: salida, as: .mov)
-        } else {
-            s.outputURL = salida
-            s.outputFileType = .mov
-            await s.export()
-            if s.status != .completed { throw Falla.exportar(s.error?.localizedDescription ?? "se detuvo") }
+        return try await correr(s, "camara-moment-")
+    }
+
+    /// Corre una exportación hasta un archivo (.mov) nuevo de la carpeta temporal. Si falla o se cancela la tarea, no deja un
+    /// archivo a medias.
+    @MainActor
+    private static func correr(_ s: AVAssetExportSession, _ nombre: String) async throws -> URL {
+        let salida = FileManager.default.temporaryDirectory.appendingPathComponent(nombre + UUID().uuidString + ".mov")
+        do {
+            if #available(iOS 18.0, *) {
+                try await s.export(to: salida, as: .mov)
+            } else {
+                s.outputURL = salida
+                s.outputFileType = .mov
+                await withTaskCancellationHandler { await s.export() } onCancel: { s.cancelExport() }
+                if s.status != .completed { throw s.error ?? Falla.exportar("se detuvo") }
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: salida)
+            throw error
         }
         return salida
     }
+
+    // MARK: Lo mismo para la revisión y para el que se guarda solo
+
+    /// Lo que se mira de la toma antes de armar: su movimiento, su luz y el tramo que se sugiere.
+    struct Medido {
+        var movimiento: [Double]
+        var duracion: Double
+        var luces: MomentoImagen.Luces?
+        var medida: CamaraReglas.MedidaLuz?
+        var tramo: M.Tramo
+    }
+
+    static func medir(_ moment: MomentPorRevisar) async -> Medido {
+        // El movimiento (para el tramo por defecto) y la luz de cada cuadro (para el Moment sin parpadeo), a la vez.
+        async let mov = MomentArmado.movimiento(moment.url)
+        async let luz = MomentoImagen.luces(moment.url)
+        let (m, l) = await (mov, luz)
+        let medida = await ReveladoCamara.medir(moment.url, tipo: .video, desde: 0, hasta: m.duracion)
+        // Lo que sirve de la toma: hasta donde se soltó el obturador (aunque la cámara haya parado tarde).
+        let util = ObturadorReglas.largoUtil(archivo: m.duracion, corte: moment.corte)
+        let duracion = util > 0 ? util : M.segundos
+        let movimiento = Array(m.valores.prefix(max(1, Int((duracion / paso).rounded(.down)))))
+        // El tramo que da 5 s en lento (MomentsReglas.largoTramo). Con Marcador del Moment (Moments v3, T2), centrado en él; si
+        // no, el de más movimiento.
+        let largo = M.largoTramo(duracion: duracion, fps: moment.fps)
+        let tramo = moment.marca.map { M.tramoPorMarcador(marca: $0, duracion: duracion, largo: largo) }
+            ?? M.tramoPorDefecto(movimiento: movimiento, paso: paso, duracion: duracion, largo: largo)
+        return Medido(movimiento: movimiento, duracion: duracion, luces: l, medida: medida, tramo: tramo)
+    }
+
+    /// El Moment ya exportado sin color (`u`) entra a su rollo, con su receta y su grabación base al lado. Lleva el id y la fecha
+    /// de la grabación: si se intenta dos veces, no queda repetido.
+    @MainActor
+    static func alRollo(_ u: URL, _ a: Armado, de moment: MomentPorRevisar, duracion: Double, medida: CamaraReglas.MedidaLuz?, rolloId: UUID) async throws {
+        let base = await MomentArmado.base(moment.url, plan: a.plan, duracion: duracion, fps: moment.fps, toma: moment.toma)
+        // Si lo cortaron a medias, se hace entero después, con su grabación base.
+        if base == nil { try Task.checkCancellation() }
+        RollosCamara.shared.revivir(rolloId, creado: moment.fecha, look: moment.look, retoque: moment.retoque)
+        guard let t = await RollosCamara.shared.agregar(u, tipo: .video, momento: true, a: rolloId, id: moment.id, fecha: moment.fecha) else {
+            if let base { try? FileManager.default.removeItem(at: base.url) }
+            throw Falla.exportar("rollo")
+        }
+        RollosCamara.shared.neutro(rolloId, t.id, medida: medida, base: base)
+    }
+
+    /// El archivo de un Moment del rollo **como se ve**, para Fotos: con el look de su rollo, en la mejor calidad del teléfono. Los de
+    /// antes ya llevan su color puesto: va su mismo archivo, sin volver a comprimir (`temporal` false: no se borra ni se mueve).
+    @MainActor
+    static func comoSeVe(_ r: CamaraReglas.Rollo, _ t: CamaraReglas.Toma) async throws -> (url: URL, temporal: Bool) {
+        let u = RollosCamara.archivo(r, t.archivo)
+        guard let p = ReveladoCamara.plan(r, t) else { return (u, false) }
+        let a = AVURLAsset(url: u)
+        guard let imagen = await ReveladoCamara.video(a, p) else { throw Falla.sinVideo }
+        guard let s = AVAssetExportSession(asset: a, presetName: AVAssetExportPresetHEVCHighestQuality)
+            ?? AVAssetExportSession(asset: a, presetName: AVAssetExportPresetHighestQuality) else { throw Falla.exportar("el teléfono no deja exportar") }
+        s.videoComposition = imagen
+        return (try await correr(s, temporalFotos), true)
+    }
+
+    /// Cómo empiezan los archivos temporales que van a Fotos (MomentsGuardado borra los que dejó un cierre de la app).
+    static let temporalFotos = "camara-fotos-"
 
     /// La grabación base: la parte de la toma alrededor del Moment, tal como salió de la cámara (sin volver a comprimir), con
     /// todos sus cuadros. nil si no se pudo o si ya no cabe (CamaraReglas.cabeBase): el Moment se guarda igual.
@@ -158,15 +232,7 @@ enum MomentArmado {
         guard let s = AVAssetExportSession(asset: a, presetName: AVAssetExportPresetPassthrough) else { return nil }
         s.timeRange = CMTimeRange(start: CMTime(seconds: t.inicio, preferredTimescale: CMTimeScale(M.escalaTiempo)),
                                   end: CMTime(seconds: t.fin, preferredTimescale: CMTimeScale(M.escalaTiempo)))
-        let salida = FileManager.default.temporaryDirectory.appendingPathComponent("camara-base-\(UUID().uuidString).mov")
-        if #available(iOS 18.0, *) {
-            guard (try? await s.export(to: salida, as: .mov)) != nil else { try? FileManager.default.removeItem(at: salida); return nil }
-        } else {
-            s.outputURL = salida
-            s.outputFileType = .mov
-            await s.export()
-            guard s.status == .completed else { try? FileManager.default.removeItem(at: salida); return nil }
-        }
+        guard let salida = try? await correr(s, "camara-base-") else { return nil }
         return (salida, CamaraReglas.Base(archivo: "", inicio: p.tramo.inicio - t.inicio, fps: fps, zoom: toma.zoom,
                                           isoRelativo: toma.isoRelativo, escala: toma.escala))
     }
@@ -297,28 +363,22 @@ struct RevisarMomentVista: View {
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(true)
         .task {
-            // El movimiento (para el tramo por defecto) y la luz de cada cuadro (para el Moment sin parpadeo), a la vez.
-            async let mov = MomentArmado.movimiento(moment.url)
-            async let luz = MomentoImagen.luces(moment.url)
-            let (m, l) = await (mov, luz)
-            luces = l
-            medida = await ReveladoCamara.medir(moment.url, tipo: .video, desde: 0, hasta: m.duracion)
-            // Lo que sirve de la toma: hasta donde se soltó el obturador (aunque la cámara haya parado tarde).
-            let util = ObturadorReglas.largoUtil(archivo: m.duracion, corte: moment.corte)
-            if util > 0 { duracion = util }
-            movimiento = Array(m.valores.prefix(max(1, Int((duracion / MomentArmado.paso).rounded(.down)))))
-            // El tramo que da 5 s en lento (MomentsReglas.largoTramo). Con Marcador del Moment (Moments v3, T2), abre centrado
-            // en él; si no, el de más movimiento.
-            let largo = M.largoTramo(duracion: duracion, fps: moment.fps)
-            tramo = moment.marca.map { M.tramoPorMarcador(marca: $0, duracion: duracion, largo: largo) }
-                ?? M.tramoPorDefecto(movimiento: movimiento, paso: MomentArmado.paso, duracion: duracion, largo: largo)
+            let m = await MomentArmado.medir(moment)
+            luces = m.luces
+            medida = m.medida
+            duracion = m.duracion
+            movimiento = m.movimiento
+            tramo = m.tramo
             await rearmar()
             // La tira del tiempo detenido, después del primer lento (no lo atrasa).
             tira = await MomentoImagen.tira(moment.url, duracion: duracion)
         }
+        .onAppear { MomentsGuardado.shared.revisando(moment.id) }
         .onDisappear {
             rep.pause()
             dedo.parar()
+            // Se cerró sin escoger ni descartar (la Cámara se fue): se guarda solo (MomentsGuardado).
+            MomentsGuardado.shared.soltar(moment.id)
         }
     }
 
@@ -543,6 +603,7 @@ struct RevisarMomentVista: View {
         guard let a = armado, !guardando else { return }
         guardando = true
         rep.pause()
+        MomentsGuardado.shared.empiezaAGuardar(moment.id)
         Task { @MainActor in
             do {
                 // Al rollo va sin color encima: el look es una receta que se puede cambiar después.
@@ -555,21 +616,19 @@ struct RevisarMomentVista: View {
                         _ = try puerta.compartir(moment: uConLook, titulo: nil)
                     } catch {
                         try? FileManager.default.removeItem(at: u)
+                        MomentsGuardado.shared.noSeGuardo(moment.id)
                         guardando = false
                         falla = "No se pudo compartir en el grupo. Prueba otra vez."
                         return
                     }
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
-                let base = await MomentArmado.base(moment.url, plan: a.plan, duracion: duracion, fps: moment.fps, toma: moment.toma)
-                guard let t = await RollosCamara.shared.agregar(u, tipo: .video, momento: true, a: rolloId) else {
-                    if let base { try? FileManager.default.removeItem(at: base.url) }
-                    throw MomentArmado.Falla.exportar("rollo")
-                }
-                RollosCamara.shared.neutro(rolloId, t.id, medida: medida, base: base)
-                try? FileManager.default.removeItem(at: moment.url)
+                try await MomentArmado.alRollo(u, a, de: moment, duracion: duracion, medida: medida, rolloId: rolloId)
+                // Ya está en su rollo: de aquí va solo a Fotos, sin que nadie espere.
+                MomentsGuardado.shared.yaEnElRollo(moment)
                 listo()
             } catch {
+                MomentsGuardado.shared.noSeGuardo(moment.id)
                 guardando = false
                 falla = "No se pudo guardar el Moment. Prueba otra vez."
             }
@@ -578,7 +637,7 @@ struct RevisarMomentVista: View {
 
     private func descartar() {
         rep.pause()
-        try? FileManager.default.removeItem(at: moment.url)
+        MomentsGuardado.shared.quitar(moment)
         listo()
     }
 }

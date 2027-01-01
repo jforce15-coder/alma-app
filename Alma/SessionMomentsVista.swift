@@ -10,6 +10,8 @@ struct EncabezadoSession: View {
     let haciendo: Bool
     /// Hay otro video haciéndose: espera.
     let activo: Bool
+    /// Pasa a escoger Moments, donde se separan o se quitan; nil si ya está ahí.
+    let corregir: (() -> Void)?
     let hacer: () -> Void
     let ver: () -> Void
     let nombrar: () -> Void
@@ -30,6 +32,7 @@ struct EncabezadoSession: View {
                 Menu {
                     if tieneVideo { Button("Hacer otro video", systemImage: "film.stack", action: hacer).disabled(!activo) }
                     Button("Cambiar el nombre", systemImage: "pencil", action: nombrar)
+                    if let corregir { Button("Separar o quitar Moments", systemImage: "scissors", action: corregir) }
                     if let unir { Button("Unir con la anterior", systemImage: "arrow.triangle.merge", action: unir) }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundStyle(EstiloCamara.tinta)
@@ -76,7 +79,12 @@ struct SessionVideoVista: View {
     @State private var afinar = false
     @State private var falla: String?
 
-    private var rollo: R.Rollo? { rollos.rollo(video.id) }
+    /// El rollo, sin lo que no cambia el video (que un Moment llegue a Fotos no lo arma otra vez).
+    private var rollo: R.Rollo? {
+        guard var r = rollos.rollo(video.id) else { return nil }
+        for i in r.tomas.indices { r.tomas[i].enFotos = nil }
+        return r
+    }
 
     private var nombre: String {
         let n = rollo.map { R.firma($0.titulo) } ?? ""
@@ -97,7 +105,11 @@ struct SessionVideoVista: View {
         .background(EstiloCamara.negro.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: rollo) { await armar() }
-        .onDisappear { rep.pause() }
+        .onAppear { MomentsGuardado.shared.editar(true) }
+        .onDisappear {
+            MomentsGuardado.shared.editar(false)
+            rep.pause()
+        }
         .navigationDestination(isPresented: $afinar) { EdicionCamaraVista(id: video.id) }
         .sheet(isPresented: $compartir) { if let archivo { HojaCompartir(archivo: archivo).presentationDetents([.medium, .large]) } }
         .sensoryFeedback(.success, trigger: guardado) { _, si in si }

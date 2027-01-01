@@ -1,12 +1,16 @@
 import SwiftUI
 
-/// Todos los Moments, agrupados por **Session** (SessionMomentsReglas.swift), y el **Recopilado** (Moments, R1; lógica en
-/// RecopiladoReglas.swift). Se abre con «Recopilado» en «Tus rollos» (ElegirRolloCamara, CamaraVista.swift). Cada Session, la más
-/// nueva primero, con su nombre, «Hacer el video» (SessionVideoVista) y sus Moments del primero al último, con su miniatura y lo
-/// que dura. Tocar uno lo escoge y le pone su número; tocarlo otra vez lo quita. Con uno solo escogido se puede separar la Session
-/// ahí o quitarlo de ella (SessionMoments lo recuerda; el Moment no se mueve ni se borra). Con 2 o más, «Armar» hace el rollo nuevo (RollosCamara.recopilar) y abre la edición de siempre (EdicionCamaraVista): mood, look, gancho,
-/// voz, título, Fotos y Compartir. Aquí no se arma ningún video: eso lo hace solo CamaraVideo.
+/// Escoger los Moments del **Recopilado** (Moments, R1; lógica en RecopiladoReglas.swift). Se abre con «Recopilado» en «Tus
+/// rollos» (ElegirRolloCamara, CamaraVista.swift). Una cuadrícula con todos los Moments de todos los rollos, con su miniatura y
+/// lo que dura. Tocar uno lo escoge y le pone su número; tocarlo otra vez lo quita. Con 2 o más, «Armar» hace el rollo nuevo
+/// (RollosCamara.recopilar) y abre la edición de siempre (EdicionCamaraVista): mood, look, gancho, voz, título, Fotos y Compartir. Aquí no se arma ningún video: eso lo hace solo CamaraVideo.
 /// Nada sale del teléfono, y los Moments de origen no se mueven ni se borran.
+/// Con `ver` es **Tus Moments** (Juan, 1-ene-2027: «¿Dónde puedo ver como todos los moments que he tomado?»): la misma cuadrícula,
+/// a un toque desde la cámara en Moments; tocar uno lo abre en grande y arriba se ve cómo va lo de Fotos (MomentsGuardado.swift).
+/// «Escoger» y «Ver» cambian de una cosa a la otra sin salir.
+/// De las dos formas va agrupada por **Session** (Juan, 1-ene-2027; SessionMomentsReglas.swift): la más nueva primero, con su
+/// nombre, «Hacer el video» (SessionVideoVista) y sus Moments del primero al último. Al escoger uno solo se puede separar la
+/// Session ahí o quitarlo de ella: el Moment no se mueve ni se borra (lo recuerda SessionMoments.swift).
 struct RecopiladoVista: View {
     typealias R = CamaraReglas
     typealias Q = RecopiladoReglas
@@ -28,6 +32,11 @@ struct RecopiladoVista: View {
     @State private var haciendo: UUID?
     @State private var porNombrar: S.Session?
     @State private var nombre = ""
+    /// Ver (tocar abre en grande) o escoger para el Recopilado.
+    @State private var viendo: Bool
+    @State private var grande: Q.Elegible?
+
+    init(ver: Bool = false) { _viendo = State(initialValue: ver) }
 
     private let columnas = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
@@ -37,6 +46,7 @@ struct RecopiladoVista: View {
         NavigationStack {
             VStack(spacing: 0) {
                 encabezado
+                if viendo { LineaEnFotos().padding(.horizontal, 22).padding(.bottom, 6) }
                 if !cargado {
                     Spacer()
                     ProgressView().tint(EstiloCamara.ambar)
@@ -53,7 +63,7 @@ struct RecopiladoVista: View {
                         .padding(.horizontal, 14).padding(.bottom, 12)
                     }
                 }
-                if !elegidos.isEmpty { pie(sesiones) }
+                if !viendo { pie(sesiones) }
             }
             .background(EstiloCamara.negro.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -63,8 +73,10 @@ struct RecopiladoVista: View {
         .tint(EstiloCamara.ambar)
         .preferredColorScheme(.dark)
         .sensoryFeedback(.selection, trigger: elegidos)
+        .onAppear { if viendo { MomentsGuardado.shared.seVenLosMoments() } }
+        .fullScreenCover(item: $grande) { e in MomentEnGrande(e: e) }
         // Se vuelve a leer si cambian los rollos (un Moment nuevo, un rollo borrado).
-        .task(id: rollos.rollos.map(\.id)) { await cargar() }
+        .task(id: rollos.rollos.map { $0.id.uuidString + "\($0.tomas.count)" }) { await cargar() }
         .alert("No se pudo armar", isPresented: Binding(get: { falla != nil }, set: { if !$0 { falla = nil } })) {
             Button("Entendido", role: .cancel) { falla = nil }
         } message: { Text(falla ?? "") }
@@ -80,11 +92,18 @@ struct RecopiladoVista: View {
     private var encabezado: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Tus Moments").font(EstiloCamara.serif(34)).foregroundStyle(EstiloCamara.tinta)
-                Text("Haz el video de una Session de un toque, o toca los Moments en el orden que quieras.")
-                    .font(EstiloCamara.texto(13)).foregroundStyle(EstiloCamara.gris).fixedSize(horizontal: false, vertical: true)
+                Text(viendo ? "Tus Moments" : "Recopilado").font(EstiloCamara.serif(34)).foregroundStyle(EstiloCamara.tinta)
+                Text(viendo ? Q.cuenta(todos.count) : "ESCOGE LOS MOMENTS EN ORDEN").font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
             }
             Spacer()
+            if todos.count >= Q.minimo {
+                Button { viendo.toggle() } label: {
+                    Text(viendo ? "Escoger" : "Ver").font(EstiloCamara.texto(15, .semibold)).foregroundStyle(EstiloCamara.tinta)
+                        .padding(.horizontal, 16).frame(minHeight: 44).background(Capsule().fill(EstiloCamara.boton))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(viendo ? "Escoger Moments para un Recopilado" : "Ver los Moments en grande")
+            }
             Button { cerrar() } label: {
                 Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).foregroundStyle(EstiloCamara.tinta)
                     .frame(width: 44, height: 44).background(Circle().fill(EstiloCamara.boton))
@@ -123,7 +142,7 @@ struct RecopiladoVista: View {
         let hecho = guardado.video(s)
         return EncabezadoSession(
             titulo: S.titulo(s, ahora: Date()), detalle: S.detalle(s), tieneVideo: hecho != nil, haciendo: haciendo == s.id,
-            activo: haciendo == nil && !armando,
+            activo: haciendo == nil && !armando, corregir: viendo ? { viendo = false } : nil,
             hacer: { hacerVideo(s) },
             ver: { if let hecho { video = VideoDeSession(id: hecho) } },
             nombrar: { nombre = s.nombre ?? ""; porNombrar = s },
@@ -170,6 +189,7 @@ struct RecopiladoVista: View {
 
     private func resumen(_ escogidos: [Q.Elegible]) -> String {
         let n = escogidos.count
+        if n == 0 { return "TOCA LOS MOMENTS EN EL ORDEN EN QUE QUIERES VERLOS" }
         let cuantos = (n == 1 ? "1 MOMENT" : "\(n) MOMENTS") + " · " + R.segundos(Q.duracion(escogidos)).uppercased()
         if n < Q.minimo { return cuantos + " · ESCOGE AL MENOS \(Q.minimo)" }
         if n >= Q.maximo { return cuantos + " · MÁXIMO \(Q.maximo)" }
@@ -178,8 +198,9 @@ struct RecopiladoVista: View {
 
     private func celda(_ e: Q.Elegible) -> some View {
         let numero = Q.numero(elegidos, e.id)
-        let elegido = numero != nil
+        let elegido = numero != nil && !viendo
         return Button {
+            if viendo { grande = e; return }
             withAnimation(sinMovimiento ? nil : Animation.snappy(duration: 0.2)) { elegidos = Q.alternar(elegidos, e.id) }
         } label: {
             Color.clear
@@ -190,19 +211,7 @@ struct RecopiladoVista: View {
                         .padding(.horizontal, 7).padding(.vertical, 3).background(Capsule().fill(.black.opacity(0.6)))
                         .padding(6)
                 }
-                .overlay(alignment: .topTrailing) {
-                    ZStack {
-                        if let numero {
-                            Circle().fill(EstiloCamara.ambar)
-                            Text("\(numero)").font(EstiloCamara.texto(14, .bold)).foregroundStyle(EstiloCamara.negro)
-                        } else {
-                            Circle().fill(.black.opacity(0.35))
-                            Circle().stroke(EstiloCamara.tinta.opacity(0.85), lineWidth: 2)
-                        }
-                    }
-                    .frame(width: 28, height: 28)
-                    .padding(6)
-                }
+                .overlay(alignment: .topTrailing) { if !viendo { marca(numero) } }
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(elegido ? EstiloCamara.ambar : EstiloCamara.raya, lineWidth: elegido ? 3 : 1))
                 // Con «Reducir movimiento», el escogido no se encoge: solo cambia su borde y su número.
@@ -210,8 +219,23 @@ struct RecopiladoVista: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Moment de " + R.nombre(e.rollo) + ", " + R.segundos(e.toma.duracion))
-        .accessibilityValue(numero.map { "Escogido, número \($0)" } ?? "")
+        .accessibilityValue(viendo ? "" : numero.map { "Escogido, número \($0)" } ?? "")
         .accessibilityAddTraits(elegido ? .isSelected : [])
+    }
+
+    /// El círculo para escoger, con su número.
+    private func marca(_ numero: Int?) -> some View {
+        ZStack {
+            if let numero {
+                Circle().fill(EstiloCamara.ambar)
+                Text("\(numero)").font(EstiloCamara.texto(14, .bold)).foregroundStyle(EstiloCamara.negro)
+            } else {
+                Circle().fill(.black.opacity(0.35))
+                Circle().stroke(EstiloCamara.tinta.opacity(0.85), lineWidth: 2)
+            }
+        }
+        .frame(width: 28, height: 28)
+        .padding(6)
     }
 
     // MARK: - Leer y armar
@@ -250,5 +274,44 @@ struct RecopiladoVista: View {
                 falla = "No se pudieron juntar los Moments. Prueba otra vez."
             }
         }
+    }
+}
+
+/// Un Moment en grande, con su look y en bucle (VisorToma): cuándo se grabó, de qué rollo es y si ya está en Fotos.
+private struct MomentEnGrande: View {
+    let e: RecopiladoReglas.Elegible
+    @Environment(\.dismiss) private var cerrar
+    @ObservedObject private var rollos = RollosCamara.shared
+
+    var body: some View {
+        // El rollo de ahora: así se ve cuando llega a Fotos.
+        let r = rollos.rollo(e.rollo.id) ?? e.rollo
+        let enFotos = r.tomas.first { $0.id == e.id }?.enFotos != nil
+        VStack(spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(e.creado.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "es_GT"))))
+                        .font(EstiloCamara.serif(28)).foregroundStyle(EstiloCamara.tinta)
+                    Text(CamaraReglas.nombre(r).uppercased() + (enFotos ? " · YA ESTÁ EN FOTOS" : ""))
+                        .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer()
+                Button { cerrar() } label: {
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).foregroundStyle(EstiloCamara.tinta)
+                        .frame(width: 44, height: 44).background(Circle().fill(EstiloCamara.boton))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cerrar")
+            }
+            .padding(.horizontal, 22).padding(.top, 22)
+            VisorToma(rollo: r, toma: e.toma)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.horizontal, 12).padding(.bottom, 12)
+                .accessibilityElement()
+                .accessibilityLabel("El Moment, en cámara lenta y sin sonido")
+        }
+        .background(EstiloCamara.negro.ignoresSafeArea())
+        .preferredColorScheme(.dark)
     }
 }

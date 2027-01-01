@@ -14,7 +14,8 @@ import UIKit
 ///   · Un compositor propio (CompositorCamara) pinta cada cuadro en Core Image: encuadre vertical 1080 × 1920, el acercamiento
 ///     suave de las fotos, el look con su grano y, en capas, el gancho (0 a 6 s), los subtítulos palabra por palabra y el título.
 ///     AVVideoCompositionCoreAnimationTool no sirve en la vista previa (AVPlayer): por eso los textos también van en Core Image.
-///   · Exportar: 1080 × 1920 a 30 cuadros (.mp4), guardar en Fotos (permiso de solo agregar) y compartir.
+///   · Exportar: 1080 × 1920 a 30 cuadros (.mp4), guardar en Fotos (permiso de solo agregar) y compartir. Los Moments llegan a
+///     Fotos solos por la misma puerta (agregarAFotos; MomentsGuardado.swift).
 enum CamaraVideo {
     typealias R = CamaraReglas
 
@@ -178,9 +179,50 @@ enum CamaraVideo {
     static func guardarEnFotos(_ u: URL) async throws {
         let st = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard st == .authorized || st == .limited else { throw Falla.fotos }
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: u, options: nil)
+        _ = try await agregarAFotos(u)
+    }
+
+    /// Lo que la persona ya dijo de Fotos, sin preguntarle nada.
+    static func permisoFotos() -> MomentsGuardadoReglas.Permiso {
+        let agregar = PHPhotoLibrary.authorizationStatus(for: .addOnly), todo = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if [agregar, todo].contains(where: { $0 == .authorized || $0 == .limited }) { return .si }
+        return agregar == .notDetermined ? .sinPreguntar : .no
+    }
+
+    /// La única puerta de la Cámara a Fotos: agrega el video y devuelve su identificador. `fecha`: cuándo se grabó. `album`:
+    /// además, en ese álbum, solo si la persona ya dio el acceso completo (Ordenar el teléfono); aquí nunca se pide. `mover`: el
+    /// archivo es temporal y Fotos se lo queda en vez de copiarlo.
+    static func agregarAFotos(_ u: URL, fecha: Date? = nil, album: String? = nil, mover: Bool = false) async throws -> String {
+        guard let album, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+            return try await ponerEnFotos(u, fecha: fecha, album: nil, mover: mover)
         }
+        do { return try await ponerEnFotos(u, fecha: fecha, album: album, mover: mover) } catch {
+            // Sin el álbum, antes que sin el Moment.
+            return try await ponerEnFotos(u, fecha: fecha, album: nil, mover: mover)
+        }
+    }
+
+    private static func ponerEnFotos(_ u: URL, fecha: Date?, album titulo: String?, mover: Bool) async throws -> String {
+        final class Hecha: @unchecked Sendable { var id = "" }
+        let hecha = Hecha()
+        try await PHPhotoLibrary.shared().performChanges {
+            let pide = PHAssetCreationRequest.forAsset()
+            if let fecha { pide.creationDate = fecha }
+            let como = PHAssetResourceCreationOptions()
+            como.shouldMoveFile = mover
+            pide.addResource(with: .video, fileURL: u, options: como)
+            guard let nueva = pide.placeholderForCreatedAsset else { return }
+            hecha.id = nueva.localIdentifier
+            guard let titulo else { return }
+            var hay: PHAssetCollection?
+            PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil).enumerateObjects { a, _, alto in
+                if a.localizedTitle == titulo { hay = a; alto.pointee = true }
+            }
+            let cambio = hay.flatMap { PHAssetCollectionChangeRequest(for: $0) }
+                ?? PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: titulo)
+            cambio.addAssets([nueva] as NSArray)
+        }
+        return hecha.id
     }
 
     // MARK: - El lienzo negro
