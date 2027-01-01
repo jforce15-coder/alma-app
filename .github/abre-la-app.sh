@@ -51,6 +51,8 @@ for a in iPhone; do
   saca "$a" 3-usa figura mujer 1 juguete.almafigura 1
   saca "$a" 4-s200-propia escena mujer 1 juguete.almafigura 2
   saca "$a" 5-s100-propia escena mujer 1 juguete.almafigura 1
+  saca "$a" 7-cuenta cuenta mujer 1 juguete.almafigura 1
+  saca "$a" 8-cuenta-escena cuenta-escena mujer 1 juguete.almafigura 1
   saca "$a" 6-s200-sin escena hombre 0 juguete.almafigura 2
   xcrun simctl shutdown "$U" || true
 done

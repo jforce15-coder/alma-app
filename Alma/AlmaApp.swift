@@ -163,7 +163,40 @@ private struct RaizCaptura: View {
                 EscenaSalud.shared.captura(Double(e["CAPTURA_USA"] ?? "") ?? 1, acostado: e["CAPTURA"] == "escena-acostado")
             }
         case "mejorar": EscaneoVista()
+        case "cuenta", "cuenta-escena": CambiaCuenta()
         default: ContentView()
+        }
+    }
+}
+
+/// Health abierto con «Mi cuerpo» encima; a los 12 s llega otra cuenta: tiene que quedar solo el fondo. Luego se pide otra vez.
+private struct CambiaCuenta: View {
+    @State private var salud = false
+    @State private var dice = "abriendo"
+    private let escena = ProcessInfo.processInfo.environment["CAPTURA"] == "cuenta-escena"
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.35, green: 0.44, blue: 0.58), Color(red: 0.66, green: 0.52, blue: 0.47)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            Text(dice).font(.system(size: 40, weight: .bold)).foregroundStyle(.white).multilineTextAlignment(.center)
+            EscenaSaludCapa(enInicio: true)
+        }
+        .fullScreenCover(isPresented: $salud) { SaludVista(cierra: { salud = false }) }
+        .onReceive(NotificationCenter.default.publisher(for: .abrirSalud)) { _ in if SaludCuenta.puede, !EscenaSalud.shared.montada { salud = true } }
+        .task {
+            UserDefaults.standard.set(true, forKey: EscenaSalud.llave)
+            if escena { _ = EscenaSalud.shared.pedir(1) } else { NotificationCenter.default.post(name: .abrirSalud, object: nil) }
+            try? await Task.sleep(for: .seconds(8))
+            let abierta = salud || EscenaSalud.shared.montada
+            try? await Task.sleep(for: .seconds(4))
+            SaludCuenta.falsa = "otra@ejemplo.com"; SaludCuenta.cambio(desde: "uno@ejemplo.com")
+            try? await Task.sleep(for: .seconds(3))
+            SaludCuenta.falsa = nil
+            NotificationCenter.default.post(name: .abrirSalud, object: nil)
+            let pudo = EscenaSalud.shared.pedir(1)
+            try? await Task.sleep(for: .seconds(2))
+            let w = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+            let encima = w?.presentedViewController != nil
+            dice = "abierta \(abierta)\nsigue \(salud || EscenaSalud.shared.montada)\nencima \(encima)\notra cuenta \(pudo)"
         }
     }
 }

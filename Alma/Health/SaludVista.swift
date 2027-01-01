@@ -101,6 +101,7 @@ struct SaludVista: View {
         .foregroundStyle(Tinta.tinta)
         .enSuPantalla(escena == nil)
         .onAppear { m.cargar(); vitales.leer() }
+        .onAppear { if (ProcessInfo.processInfo.environment["CAPTURA"] ?? "").hasPrefix("cuenta") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { miCuerpo = true } } }
         .onChange(of: fase) { _, f in if f == .active { m.cargar() } }
         // Al frente, los signos se leen al llegar y cada minuto; detrás, nada.
         .task(id: fase) {
