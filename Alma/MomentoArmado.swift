@@ -190,7 +190,7 @@ enum MomentArmado {
     }
 
     /// El Moment ya exportado sin color (`u`) entra a su rollo, con su receta y su grabación base al lado. Lleva el id y la fecha
-    /// de la grabación: si se intenta dos veces, no queda repetido.
+    /// de la grabación: si se intenta dos veces, no queda repetido. Termina bien solo si quedó escrito en el teléfono.
     @MainActor
     static func alRollo(_ u: URL, _ a: Armado, de moment: MomentPorRevisar, duracion: Double, medida: CamaraReglas.MedidaLuz?, rolloId: UUID) async throws {
         let base = await MomentArmado.base(moment.url, plan: a.plan, duracion: duracion, fps: moment.fps, toma: moment.toma)
@@ -202,6 +202,7 @@ enum MomentArmado {
             throw Falla.exportar("rollo")
         }
         RollosCamara.shared.neutro(rolloId, t.id, medida: medida, base: base)
+        guard RollosCamara.shared.quedoEscrita(t.id, en: rolloId) else { throw Falla.exportar("no quedó escrito") }
     }
 
     /// El archivo de un Moment del rollo **como se ve**, para Fotos: con el look de su rollo, en la mejor calidad del teléfono. Los de
@@ -220,6 +221,8 @@ enum MomentArmado {
 
     /// Cómo empiezan los archivos temporales que van a Fotos (MomentsGuardado borra los que dejó un cierre de la app).
     static let temporalFotos = "camara-fotos-"
+    /// El segundo nombre de una toma apartada que entra como video (MomentsGuardado.guardarSolo).
+    static let temporalRescate = "camara-rescate-"
 
     /// La grabación base: la parte de la toma alrededor del Moment, tal como salió de la cámara (sin volver a comprimir), con
     /// todos sus cuadros. nil si no se pudo o si ya no cabe (CamaraReglas.cabeBase): el Moment se guarda igual.
@@ -637,7 +640,7 @@ struct RevisarMomentVista: View {
 
     private func descartar() {
         rep.pause()
-        MomentsGuardado.shared.quitar(moment)
+        MomentsGuardado.shared.descartar(moment)
         listo()
     }
 }

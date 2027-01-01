@@ -299,7 +299,7 @@ struct ElegirRolloCamara: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Tus rollos").font(EstiloCamara.serif(34)).foregroundStyle(EstiloCamara.tinta)
-                Text("SOLO EN ESTE TELÉFONO").font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+                DondeQuedanLosRollos()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 12)

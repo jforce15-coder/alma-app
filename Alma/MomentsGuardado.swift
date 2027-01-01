@@ -25,6 +25,7 @@ final class MomentsGuardado: ObservableObject {
             guard encendido != oldValue else { return }
             UserDefaults.standard.set(encendido, forKey: G.clave)
             avisoPermiso = false
+            contar()   // lo acaba de escoger la persona: ya lo sabe
             guard encendido else { acomodar(); return }
             otraVez()
             // La persona lo acaba de encender: se le pide el permiso, o se le dice dónde darlo.
@@ -56,6 +57,7 @@ final class MomentsGuardado: ObservableObject {
 
     private init() {
         encendido = UserDefaults.standard.object(forKey: G.clave) as? Bool ?? true
+        ahora.contado = UserDefaults.standard.bool(forKey: G.claveContado)
         leerApartados()
         let c = NotificationCenter.default
         c.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
@@ -110,14 +112,20 @@ final class MomentsGuardado: ObservableObject {
         acomodar()
     }
 
-    /// «Otra vez»: la persona la descartó. También se usa cuando ya está en su rollo.
-    func quitar(_ m: MomentPorRevisar) {
+    /// «Otra vez»: la persona la descartó. Si un intento de guardarla la alcanzó a poner en el rollo, también sale de ahí.
+    func descartar(_ m: MomentPorRevisar) {
+        for r in rollos.rollos where r.tomas.contains(where: { $0.id == m.id }) { rollos.borrarToma(r.id, m.id) }
+        quitar(m)
+    }
+
+    /// Ya quedó en su rollo (RollosCamara.quedoEscrita) o se descartó: lo apartado sobra.
+    private func quitar(_ m: MomentPorRevisar) {
         try? FileManager.default.removeItem(at: m.url)
         quitarApartado(m.id)
         acomodar()
     }
 
-    /// Se guardó desde la revisión: llega a Fotos. La primera vez iOS pregunta; sin permiso se explica una sola vez.
+    /// Se guardó desde la revisión y quedó escrito: llega a Fotos. La primera vez iOS pregunta; sin permiso se explica una sola vez.
     func yaEnElRollo(_ m: MomentPorRevisar) {
         quitar(m)
         guard encendido else { return }
@@ -155,11 +163,15 @@ final class MomentsGuardado: ObservableObject {
         let fm = FileManager.default, dir = RollosCamara.porGuardar
         for u in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where u.pathExtension == "json" {
             guard let d = try? Data(contentsOf: u), let p = try? JSONDecoder().decode(G.PorGuardar.self, from: d) else { continue }
-            if fm.fileExists(atPath: dir.appendingPathComponent(p.archivo).path) { porGuardar.append(p) } else { try? fm.removeItem(at: u) }
+            if fm.fileExists(atPath: dir.appendingPathComponent(p.archivo).path) {
+                porGuardar.append(p)
+                // La app se cerró entre poner el archivo en el rollo y anotarlo: ese archivo sobra, aquí está la grabación.
+                rollos.barrerRestos(p.id, en: p.rollo)
+            } else { try? fm.removeItem(at: u) }
         }
-        // Los videos para Fotos que quedaron a medias si la app se cerró.
+        // Los temporales que quedaron a medias si la app se cerró.
         for u in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
-        where u.lastPathComponent.hasPrefix(MomentArmado.temporalFotos) { try? fm.removeItem(at: u) }
+        where [MomentArmado.temporalFotos, MomentArmado.temporalRescate].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
     }
 
     // MARK: - Cuándo
@@ -190,6 +202,14 @@ final class MomentsGuardado: ObservableObject {
     func seVenLosMoments() {
         otraVez()
         if encendido, ahora.permiso == .sinPreguntar, !faltan().isEmpty { pedirPermiso() }
+    }
+
+    /// El aviso de la primera vez ya se vio (o la persona decidió): desde aquí se puede copiar.
+    func contar() {
+        guard !ahora.contado else { return }
+        ahora.contado = true
+        UserDefaults.standard.set(true, forKey: G.claveContado)
+        acomodar()
     }
 
     func pedirPermiso() {
@@ -237,7 +257,8 @@ final class MomentsGuardado: ObservableObject {
             }
         }
         if pendientes.isEmpty { hechas = 0 }
-        let e = G.estado(ahora, enCurso: enCurso, porGuardar: porGuardar.count, faltan: pendientes.map(\.id), probados: probados, hechas: hechas)
+        let e = G.estado(ahora, enCurso: enCurso, porGuardar: porGuardar.count, faltan: pendientes.map(\.id), probados: probados, hechas: hechas,
+                         atascados: porGuardar.filter { probados.contains($0.id) }.count)
         if estado != e { estado = e }
     }
 
@@ -270,17 +291,22 @@ final class MomentsGuardado: ObservableObject {
             }
             return .hecho
         } catch {
-            if Task.isCancelled || error is CancellationError { return .cortado }
-            switch (error as? AVError)?.code {
-            case .diskFull?: return .sinEspacio
-            case .operationInterrupted?: return .cortado
-            default: break
-            }
-            switch (error as? PHPhotosError)?.code {
-            case .notEnoughSpace?: return .sinEspacio
-            case .operationInterrupted?, .accessUserDenied?, .accessRestricted?: return .cortado
-            default: return .fallo
-            }
+            return Self.fin(error)
+        }
+    }
+
+    private static func fin(_ error: Error) -> Fin {
+        if Task.isCancelled || error is CancellationError { return .cortado }
+        if (error as? CocoaError)?.code == .fileWriteOutOfSpace { return .sinEspacio }
+        switch (error as? AVError)?.code {
+        case .diskFull?: return .sinEspacio
+        case .operationInterrupted?: return .cortado
+        default: break
+        }
+        switch (error as? PHPhotosError)?.code {
+        case .notEnoughSpace?: return .sinEspacio
+        case .operationInterrupted?, .accessUserDenied?, .accessRestricted?: return .cortado
+        default: return .fallo
         }
     }
 
@@ -293,10 +319,10 @@ final class MomentsGuardado: ObservableObject {
         // La borraron mientras tanto: ya no va.
         guard rollos.rollo(r.id)?.tomas.contains(where: { $0.id == t.id }) == true else { return }
         // Agregar y anotar van juntos: ni grabar ni salir de la app los separa (si no, el próximo intento lo repetiría).
-        let permiso = UIApplication.shared.beginBackgroundTask(withName: "Moment a Fotos")
-        defer { UIApplication.shared.endBackgroundTask(permiso) }
+        let fondo = RatoDeFondo("Moment a Fotos")
+        defer { fondo.cerrar() }
         try await Task { @MainActor in
-            let id = try await CamaraVideo.agregarAFotos(u, fecha: c.creado, album: G.album, mover: temporal)
+            let id = try await CamaraVideo.agregarAFotos(u, fecha: c.creado, mover: temporal)
             self.rollos.enFotos(t.id, id)
             self.hechas += 1
         }.value
@@ -307,31 +333,44 @@ final class MomentsGuardado: ObservableObject {
         var p = p0
         let url = RollosCamara.porGuardar.appendingPathComponent(p.archivo)
         let m = MomentPorRevisar(p, url: url)
-        // La app se cerró justo después de guardarlo: ya está en su rollo.
-        if let r = rollos.rollos.first(where: { $0.tomas.contains { $0.id == p.id } }) {
-            if r.tomas.first(where: { $0.id == p.id })?.neutro != true { rollos.neutro(r.id, p.id, medida: nil, base: nil) }
+        // Un intento anterior ya la puso en su rollo: se termina de anotar. Si su archivo ya no está, se vuelve a armar.
+        for r in rollos.rollos {
+            guard let t = r.tomas.first(where: { $0.id == p.id }) else { continue }
+            guard FileManager.default.fileExists(atPath: RollosCamara.archivo(r, t.archivo).path) else { rollos.borrarToma(r.id, t.id); continue }
+            if t.momento == true, t.neutro != true { rollos.neutro(r.id, t.id, medida: nil, base: nil) }
+            guard rollos.quedoEscrita(t.id, en: r.id) else { throw MomentArmado.Falla.exportar("no quedó escrito") }
             quitarApartado(p.id)
             return
         }
         if p.vaComoVideo {
+            // Entra con otro nombre del mismo archivo (o una copia): la grabación apartada no se toca hasta que la toma quede escrita.
+            let fm = FileManager.default
+            let otro = fm.temporaryDirectory.appendingPathComponent(MomentArmado.temporalRescate + UUID().uuidString + ".mov")
+            defer { try? fm.removeItem(at: otro) }   // al entrar al rollo ya se movió de ahí
+            do { try fm.linkItem(at: url, to: otro) } catch { try fm.copyItem(at: url, to: otro) }
             rollos.revivir(p.rollo, creado: p.fecha, look: p.look, retoque: p.retoque)
-            _ = await rollos.agregar(url, tipo: .video, a: p.rollo, id: p.id, fecha: p.fecha)
+            guard let t = await rollos.agregar(otro, tipo: .video, a: p.rollo, id: p.id, fecha: p.fecha),
+                  rollos.quedoEscrita(t.id, en: p.rollo) else { throw MomentArmado.Falla.exportar("no quedó escrito") }
             quitarApartado(p.id)
             return
         }
         // El intento se anota antes: si este Moment cierra la app, no la cierra para siempre.
         p.intentos += 1
         anotar(p)
+        var armado = false
         do {
             let x = await MomentArmado.medir(m)
             try Task.checkCancellation()
             let revelado = ReveladoCamara.plan(look: p.look ?? .cine, retoque: p.retoque, medida: x.medida, neutro: true)
             let a = try await MomentArmado.armar(url, tramo: x.tramo, fps: m.fps, luces: x.luces, revelado: revelado, toma: m.toma, hasta: m.corte)
             let u = try await MomentArmado.exportar(a.sinColor)
+            armado = true
             defer { try? FileManager.default.removeItem(at: u) }   // al entrar al rollo ya se movió de ahí
             try await MomentArmado.alRollo(u, a, de: m, duracion: x.duracion, medida: x.medida, rolloId: p.rollo)
         } catch {
-            if Task.isCancelled || (error as? AVError)?.code == .operationInterrupted { anotar(p0) }
+            let fin = Self.fin(error)
+            p.intentos = G.intentos(antes: p0.intentos, armado: armado, cortado: fin == .cortado, sinEspacio: fin == .sinEspacio)
+            anotar(p)
             throw error
         }
         quitarApartado(p.id)
@@ -341,6 +380,24 @@ final class MomentsGuardado: ObservableObject {
         guard let i = porGuardar.firstIndex(where: { $0.id == p.id }) else { return }
         porGuardar[i] = p
         _ = escribir(p)
+    }
+}
+
+/// Un rato más para terminar algo corto si la app se va al fondo. Si iOS avisa que se acabó, lo cierra ahí mismo.
+@MainActor
+private final class RatoDeFondo {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ nombre: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: nombre) { [weak self] in
+            MainActor.assumeIsolated { self?.cerrar() }
+        }
+    }
+
+    func cerrar() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
@@ -414,11 +471,13 @@ struct LineaEnFotos: View {
             }
         }
         .frame(minHeight: 44)
+        .modifier(CuentaEnFotos(seVe: guardado.estado == .porContar))
     }
 
     private func tocar(_ b: G.Boton) {
         switch b {
         case .encender: guardado.encendido = true
+        case .apagar: guardado.encendido = false
         case .permitir: guardado.pedirPermiso()
         case .ajustes: AvisoEnFotos.abrirAjustes()
         case .otraVez: guardado.otraVez()
@@ -426,30 +485,69 @@ struct LineaEnFotos: View {
     }
 }
 
-/// En la cámara, una sola vez: el Moment quedó en Alma y falta el permiso para Fotos.
+/// El aviso de la primera vez cuenta como visto cuando lleva unos segundos en la pantalla; VoiceOver lo lee.
+private struct CuentaEnFotos: ViewModifier {
+    let seVe: Bool
+
+    func body(content: Content) -> some View {
+        content.task(id: seVe) {
+            guard seVe else { return }
+            let l = MomentsGuardadoReglas.linea(.porContar)
+            AccessibilityNotification.Announcement(l.texto).post()
+            try? await Task.sleep(nanoseconds: UInt64(MomentsGuardadoReglas.segundosAviso * 1_000_000_000))
+            if !Task.isCancelled { MomentsGuardado.shared.contar() }
+        }
+    }
+}
+
+/// Debajo de «Tus rollos»: si los Moments también van a Fotos, lo dice.
+struct DondeQuedanLosRollos: View {
+    @ObservedObject private var guardado = MomentsGuardado.shared
+    @ObservedObject private var rollos = RollosCamara.shared
+
+    var body: some View {
+        Text(MomentsGuardadoReglas.dondeQuedan(encendido: guardado.encendido, permiso: CamaraVideo.permisoFotos(), rollos: rollos.rollos))
+            .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+    }
+}
+
+/// En la cámara, cada cosa una sola vez: que los Moments también van a Fotos (con «Apagar»), o que falta el permiso.
 struct AvisoEnFotos: View {
     @ObservedObject private var guardado = MomentsGuardado.shared
 
     var body: some View {
-        if guardado.avisoPermiso {
-            HStack(spacing: 8) {
-                Text(MomentsGuardadoReglas.avisoSinPermiso).font(EstiloCamara.texto(13)).foregroundStyle(EstiloCamara.tinta)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button { guardado.cerrarAviso(); Self.abrirAjustes() } label: {
-                    Text("Abrir Ajustes").font(EstiloCamara.texto(14, .semibold)).foregroundStyle(EstiloCamara.ambar)
-                        .frame(minHeight: 44).contentShape(Rectangle())
+        Group {
+            if guardado.avisoPermiso {
+                tarjeta(MomentsGuardadoReglas.avisoSinPermiso, "Abrir Ajustes", cerrar: { guardado.cerrarAviso() }) {
+                    guardado.cerrarAviso()
+                    Self.abrirAjustes()
                 }
-                .buttonStyle(.plain)
-                Button { guardado.cerrarAviso() } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(EstiloCamara.tinta)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Cerrar el aviso")
+            } else if guardado.estado == .porContar {
+                let l = MomentsGuardadoReglas.linea(.porContar)
+                tarjeta(l.texto, MomentsGuardadoReglas.texto(.apagar), cerrar: { guardado.contar() }) { guardado.encendido = false }
             }
-            .padding(.leading, 14)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.75)))
         }
+        .modifier(CuentaEnFotos(seVe: !guardado.avisoPermiso && guardado.estado == .porContar))
+    }
+
+    private func tarjeta(_ texto: String, _ boton: String, cerrar: @escaping () -> Void, hacer: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(texto).font(EstiloCamara.texto(13)).foregroundStyle(EstiloCamara.tinta)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: hacer) {
+                Text(boton).font(EstiloCamara.texto(14, .semibold)).foregroundStyle(EstiloCamara.ambar)
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: cerrar) {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(EstiloCamara.tinta)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cerrar el aviso")
+        }
+        .padding(.leading, 14)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.75)))
     }
 
     static func abrirAjustes() {

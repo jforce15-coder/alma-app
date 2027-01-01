@@ -60,7 +60,7 @@ for (nombre, x) in [("grabando o revisando", con { $0.ocupada = true }), ("con l
 let viva = con { $0.camaraViva = true }
 revisa(puede(reciente, viva) && !puede(antiguo, viva), "con la cámara a la vista se copia el reciente; los de antes esperan")
 revisa(puede(perdido, viva), "lo que se podría perder no espera")
-for (nombre, x) in [("apagado", con { $0.encendido = false }), ("sin permiso", con { $0.permiso = .no }), ("sin que iOS haya preguntado", con { $0.permiso = .sinPreguntar }), ("con el teléfono caliente", con { $0.caliente = true })] {
+for (nombre, x) in [("apagado", con { $0.encendido = false }), ("sin permiso", con { $0.permiso = .no }), ("sin que iOS haya preguntado", con { $0.permiso = .sinPreguntar }), ("con el teléfono caliente", con { $0.caliente = true }), ("sin haberlo contado", con { $0.contado = false })] {
     revisa(!puede(reciente, x) && puede(perdido, x), nombre + ": nada va a Fotos, y lo grabado igual entra a su rollo")
 }
 
@@ -84,10 +84,31 @@ revisa(!ficha.vaComoVideo, "recién grabada se arma como Moment")
 ficha.intentos = G.intentosMaximos
 revisa(ficha.vaComoVideo, "si no se pudo armar en 3 intentos, entra como video: no se pierde")
 
+// Lo apartado se quita solo si la toma quedó en el teléfono.
+var guardada = c
+guardada.neutro = true
+var conEsa = nuevo
+conEsa.tomas = [guardada]
+revisa(G.quedo(guardada, escrito: conEsa, hayArchivo: true), "con su archivo y su rollo escrito, quedó")
+revisa(!G.quedo(guardada, escrito: conEsa, hayArchivo: false), "sin su archivo, no quedó")
+revisa(!G.quedo(guardada, escrito: nil, hayArchivo: true), "si el rollo no se pudo escribir ni leer, no quedó")
+revisa(!G.quedo(guardada, escrito: viejo, hayArchivo: true), "si el rollo escrito no la trae, no quedó")
+revisa(!G.quedo(guardada, escrito: nuevo, hayArchivo: true), "si el rollo escrito la trae a medias (sin su receta), no quedó")
+revisa(G.quedo(guardada, escrito: try! JSONDecoder().decode(C.Rollo.self, from: JSONEncoder().encode(conEsa)), hayArchivo: true), "leída otra vez del teléfono es la misma")
+
+revisa(G.intentos(antes: 1, armado: false, cortado: false, sinEspacio: false) == 2, "no poder armarlo cuenta como intento")
+revisa([(true, false, false), (false, true, false), (false, false, true)].allSatisfy { G.intentos(antes: 1, armado: $0.0, cortado: $0.1, sinEspacio: $0.2) == 1 },
+       "que no entre al rollo, que se corte o que falte espacio no cuenta: sigue siendo un Moment")
+
+let uno = UUID(), otro = UUID()
+let carpeta = ["rollo.json", "moment-\(uno.uuidString).mov", "base-\(uno.uuidString).mov", "toma-\(uno.uuidString).mov", "moment-\(otro.uuidString).mov", "raw-\(uno.uuidString).dng"]
+revisa(G.restos(uno, en: carpeta) == Array(carpeta[1 ... 3]), "lo que dejó un intento cortado: solo lo de esa toma")
+revisa(G.restos(UUID(), en: carpeta).isEmpty, "sin intento cortado no sobra nada")
+
 // MARK: - Lo que se dice
 
-func dice(_ x: G.Ahora = G.Ahora(), _ t: G.Trabajo? = nil, pg: Int = 0, faltan f: [UUID] = [], probados: Set<UUID> = [], hechas: Int = 0) -> String {
-    let l = G.linea(G.estado(x, enCurso: t, porGuardar: pg, faltan: f, probados: probados, hechas: hechas))
+func dice(_ x: G.Ahora = G.Ahora(), _ t: G.Trabajo? = nil, pg: Int = 0, faltan f: [UUID] = [], probados: Set<UUID> = [], hechas: Int = 0, atascados: Int = 0) -> String {
+    let l = G.linea(G.estado(x, enCurso: t, porGuardar: pg, faltan: f, probados: probados, hechas: hechas, atascados: atascados))
     return l.texto + (l.boton.map { " [" + G.texto($0) + "]" } ?? "")
 }
 let tres = [c.id, a.id, UUID()]
@@ -102,6 +123,15 @@ revisa(dice(con { $0.hayEspacio = false; $0.encendido = false }, pg: 1, faltan: 
 revisa(dice(con { $0.permiso = .no }, faltan: tres).hasSuffix("[Abrir Ajustes]"), "sin permiso, lleva a Ajustes")
 revisa(dice(con { $0.permiso = .sinPreguntar }).hasSuffix("[Permitir]"), "sin haber preguntado, no dice que ya se guardan")
 revisa(dice(con { $0.encendido = false; $0.permiso = .no }, faltan: tres).hasSuffix("[Encender]"), "apagado manda sobre el permiso")
+
+revisa(dice(con { $0.contado = false }, faltan: tres) == "Tus Moments también se guardan en Fotos [Apagar]", "antes de la primera copia lo cuenta, con su «Apagar»")
+revisa(dice(con { $0.contado = false }) == "También se guardan solos en Fotos.", "sin nada que copiar no sale el aviso")
+revisa(dice(con { $0.contado = false; $0.ocupada = true }, faltan: tres) == "Falta guardar 3 Moments en Fotos.", "grabando o revisando, el aviso espera")
+revisa(dice(G.Ahora(), pg: 1, atascados: 1) == "No se pudo terminar de guardar 1 Moment. La grabación sigue aquí. [Probar otra vez]", "si uno no entra a su rollo, lo dice")
+
+revisa(G.dondeQuedan(encendido: true, permiso: .si, rollos: [nuevo]) == "EN ESTE TELÉFONO · MOMENTS, TAMBIÉN EN FOTOS", "con Fotos encendido no dice «solo»")
+revisa(G.dondeQuedan(encendido: false, permiso: .si, rollos: [viejo]) == "EN ESTE TELÉFONO · MOMENTS, TAMBIÉN EN FOTOS", "apagado, pero con uno ya en Fotos, tampoco")
+revisa(G.dondeQuedan(encendido: false, permiso: .si, rollos: [nuevo]) == "SOLO EN ESTE TELÉFONO" && G.dondeQuedan(encendido: true, permiso: .no, rollos: [nuevo]) == "SOLO EN ESTE TELÉFONO", "apagado o sin permiso, solo en el teléfono")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)

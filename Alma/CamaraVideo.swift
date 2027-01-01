@@ -156,27 +156,18 @@ enum CamaraVideo {
         _ = try await agregarAFotos(u)
     }
 
-    /// Lo que la persona ya dijo de Fotos, sin preguntarle nada.
+    /// Lo que la persona ya dijo de agregar a Fotos, sin preguntarle nada.
     static func permisoFotos() -> MomentsGuardadoReglas.Permiso {
-        let agregar = PHPhotoLibrary.authorizationStatus(for: .addOnly), todo = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        if [agregar, todo].contains(where: { $0 == .authorized || $0 == .limited }) { return .si }
-        return agregar == .notDetermined ? .sinPreguntar : .no
-    }
-
-    /// La única puerta de la Cámara a Fotos: agrega el video y devuelve su identificador. `fecha`: cuándo se grabó. `album`:
-    /// además, en ese álbum, solo si la persona ya dio el acceso completo (Ordenar el teléfono); aquí nunca se pide. `mover`: el
-    /// archivo es temporal y Fotos se lo queda en vez de copiarlo.
-    static func agregarAFotos(_ u: URL, fecha: Date? = nil, album: String? = nil, mover: Bool = false) async throws -> String {
-        guard let album, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
-            return try await ponerEnFotos(u, fecha: fecha, album: nil, mover: mover)
-        }
-        do { return try await ponerEnFotos(u, fecha: fecha, album: album, mover: mover) } catch {
-            // Sin el álbum, antes que sin el Moment.
-            return try await ponerEnFotos(u, fecha: fecha, album: nil, mover: mover)
+        switch PHPhotoLibrary.authorizationStatus(for: .addOnly) {
+        case .authorized, .limited: return .si
+        case .notDetermined: return .sinPreguntar
+        default: return .no
         }
     }
 
-    private static func ponerEnFotos(_ u: URL, fecha: Date?, album titulo: String?, mover: Bool) async throws -> String {
+    /// La única puerta de la Cámara a Fotos: solo agrega el video (no mira fotos ni álbumes) y devuelve su identificador. `fecha`:
+    /// cuándo se grabó. `mover`: el archivo es temporal y Fotos se lo queda en vez de copiarlo.
+    static func agregarAFotos(_ u: URL, fecha: Date? = nil, mover: Bool = false) async throws -> String {
         final class Hecha: @unchecked Sendable { var id = "" }
         let hecha = Hecha()
         try await PHPhotoLibrary.shared().performChanges {
@@ -185,16 +176,7 @@ enum CamaraVideo {
             let como = PHAssetResourceCreationOptions()
             como.shouldMoveFile = mover
             pide.addResource(with: .video, fileURL: u, options: como)
-            guard let nueva = pide.placeholderForCreatedAsset else { return }
-            hecha.id = nueva.localIdentifier
-            guard let titulo else { return }
-            var hay: PHAssetCollection?
-            PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil).enumerateObjects { a, _, alto in
-                if a.localizedTitle == titulo { hay = a; alto.pointee = true }
-            }
-            let cambio = hay.flatMap { PHAssetCollectionChangeRequest(for: $0) }
-                ?? PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: titulo)
-            cambio.addAssets([nueva] as NSArray)
+            hecha.id = pide.placeholderForCreatedAsset?.localIdentifier ?? ""
         }
         return hecha.id
     }

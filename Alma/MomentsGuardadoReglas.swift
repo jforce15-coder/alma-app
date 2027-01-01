@@ -14,11 +14,13 @@ enum MomentsGuardadoReglas {
     typealias C = CamaraReglas
     typealias Copia = RecopiladoReglas.Elegible
 
-    /// El interruptor «Guardar en Fotos» (encendido de fábrica) y si ya se explicó que falta el permiso (una sola vez).
+    /// El interruptor «Guardar en Fotos» (encendido de fábrica), si ya se contó que también van a Fotos y si ya se explicó que
+    /// falta el permiso (cada cosa, una sola vez).
     static let clave = "camara.momentsEnFotos"
+    static let claveContado = "camara.momentsEnFotosContado"
     static let claveAviso = "camara.momentsEnFotosAviso"
-    /// El álbum de Fotos, solo si la persona ya dio el acceso completo para Ordenar el teléfono.
-    static let album = "Moments"
+    /// Lo que se ve el aviso de la primera vez antes de empezar a copiar, para alcanzar a tocar «Apagar».
+    static let segundosAviso = 8.0
     /// Con menos libre que esto no se copia nada (un Moment pesa unos 20 MB, y mientras se copia ocupa el doble).
     static let libreMinimo: Int64 = 500_000_000
     /// Un Moment de menos de un día se copia aunque la cámara esté a la vista; los de antes esperan a que descanse.
@@ -52,6 +54,23 @@ enum MomentsGuardadoReglas {
         var vaComoVideo: Bool { intentos >= MomentsGuardadoReglas.intentosMaximos }
     }
 
+    /// ¿La toma quedó de verdad en su rollo? Su archivo está y el rollo, leído otra vez del teléfono, la trae igual. Solo con este
+    /// sí se quita lo apartado.
+    static func quedo(_ toma: C.Toma, escrito: C.Rollo?, hayArchivo: Bool) -> Bool {
+        hayArchivo && escrito?.tomas.contains(toma) == true
+    }
+
+    /// Los intentos que quedan anotados después de una falla: solo cuenta la de armar el Moment. Si se cortó, faltó espacio o ya
+    /// estaba armado y no entró al rollo, la grabación está bien y se vuelve a intentar como Moment.
+    static func intentos(antes: Int, armado: Bool, cortado: Bool, sinEspacio: Bool) -> Int {
+        armado || cortado || sinEspacio ? antes : antes + 1
+    }
+
+    /// Los archivos que un intento cortado pudo dejar en la carpeta del rollo con el id de una toma que no llegó a anotarse.
+    static func restos(_ id: UUID, en archivos: [String]) -> [String] {
+        archivos.filter { a in ["moment-", "toma-", "base-"].contains { a.hasPrefix($0 + id.uuidString + ".") } }
+    }
+
     // MARK: - Qué sigue
 
     enum Permiso: Equatable { case si, sinPreguntar, no }
@@ -70,6 +89,8 @@ enum MomentsGuardadoReglas {
     struct Ahora: Equatable {
         var encendido = true
         var permiso = Permiso.si
+        /// Ya se le contó que los Moments también van a Fotos, con su «Apagar»: antes de eso no se copia ninguno.
+        var contado = true
         /// La app está al frente: en segundo plano iOS no deja revelar video.
         var alFrente = true
         /// Se está grabando, o hay un Moment en revisión o guardándose.
@@ -94,7 +115,7 @@ enum MomentsGuardadoReglas {
         switch t {
         case .guardar: return true
         case .copiar(let c):
-            guard a.encendido, a.permiso == .si, !a.caliente else { return false }
+            guard a.encendido, a.permiso == .si, a.contado, !a.caliente else { return false }
             return !a.camaraViva || hoy.timeIntervalSince(c.creado) < reciente
         }
     }
@@ -109,20 +130,23 @@ enum MomentsGuardadoReglas {
     // MARK: - Lo que se dice
 
     enum Estado: Equatable {
-        case guardando(Int), copiando(Int, de: Int), faltan(Int), noSePudo(Int), sinEspacio(Int), sinPermiso, sinPreguntar, apagado, alDia
+        case guardando(Int), copiando(Int, de: Int), faltan(Int), noSePudo(Int), noEntro(Int), sinEspacio(Int), porContar, sinPermiso, sinPreguntar, apagado, alDia
     }
 
-    enum Boton: Equatable { case encender, permitir, ajustes, otraVez }
+    enum Boton: Equatable { case encender, apagar, permitir, ajustes, otraVez }
 
-    /// `enCurso`: lo que se hace ahora. `hechas`: las que ya llegaron a Fotos en esta tanda.
-    static func estado(_ a: Ahora, enCurso: Trabajo?, porGuardar: Int, faltan: [UUID], probados: Set<UUID>, hechas: Int) -> Estado {
+    /// `enCurso`: lo que se hace ahora. `hechas`: las que ya llegaron a Fotos en esta tanda. `atascados`: cuántos de los apartados
+    /// ya se intentaron esta vez y siguen sin entrar a su rollo.
+    static func estado(_ a: Ahora, enCurso: Trabajo?, porGuardar: Int, faltan: [UUID], probados: Set<UUID>, hechas: Int, atascados: Int = 0) -> Estado {
         if case .guardar? = enCurso { return .guardando(max(1, porGuardar)) }
         let esperan = porGuardar + (a.encendido && a.permiso == .si ? faltan.count : 0)
         if !a.hayEspacio, esperan > 0 { return .sinEspacio(esperan) }
+        if atascados > 0 { return .noEntro(atascados) }
         if !a.encendido { return .apagado }
         if a.permiso == .sinPreguntar { return .sinPreguntar }
         if a.permiso == .no { return .sinPermiso }
         if faltan.isEmpty { return .alDia }
+        if !a.contado, a.alFrente, !a.ocupada { return .porContar }
         if case .copiar? = enCurso { return .copiando(hechas + 1, de: hechas + faltan.count) }
         if faltan.allSatisfy({ probados.contains($0) }) { return .noSePudo(faltan.count) }
         return .faltan(faltan.count)
@@ -136,6 +160,8 @@ enum MomentsGuardadoReglas {
         case .copiando(let k, let n): return (n == 1 ? "Guardando en Fotos…" : "Guardando en Fotos · \(k) de \(n)", nil)
         case .faltan(let n): return ("Falta guardar " + cuantos(n) + " en Fotos.", nil)
         case .noSePudo(let n): return ("No se pudo guardar " + cuantos(n) + " en Fotos.", .otraVez)
+        case .noEntro(let n): return ("No se pudo terminar de guardar " + cuantos(n) + ". La grabación sigue aquí.", .otraVez)
+        case .porContar: return ("Tus Moments también se guardan en Fotos", .apagar)
         case .sinEspacio(let n): return ("Sin espacio en el teléfono para guardar " + cuantos(n) + ".", .otraVez)
         case .sinPermiso: return ("Falta tu permiso para guardarlos en Fotos.", .ajustes)
         case .sinPreguntar: return ("Alma puede guardarlos solos en Fotos.", .permitir)
@@ -147,10 +173,17 @@ enum MomentsGuardadoReglas {
     static func texto(_ b: Boton) -> String {
         switch b {
         case .encender: return "Encender"
+        case .apagar: return "Apagar"
         case .permitir: return "Permitir"
         case .ajustes: return "Abrir Ajustes"
         case .otraVez: return "Probar otra vez"
         }
+    }
+
+    /// Debajo de «Tus rollos»: dónde están. Solo dice «solo» si ningún Moment va ni fue a Fotos.
+    static func dondeQuedan(encendido: Bool, permiso: Permiso, rollos: [C.Rollo]) -> String {
+        let enFotos = rollos.contains { $0.tomas.contains { $0.enFotos != nil } }
+        return enFotos || (encendido && permiso == .si) ? "EN ESTE TELÉFONO · MOMENTS, TAMBIÉN EN FOTOS" : "SOLO EN ESTE TELÉFONO"
     }
 
     /// Lo que se dice, una sola vez, al guardar un Moment sin permiso para Fotos.
