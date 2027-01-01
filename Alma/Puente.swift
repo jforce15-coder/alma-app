@@ -233,7 +233,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             let t = Temporizadores.shared
             switch d["que"] as? String ?? "" {
             case "parar": t.pararAlarma()
-            case "sincronizar": t.sincronizar(reclamar: TemporizadorReglas.reclamar(pagina: (d["reclamar"] as? Bool) == true, aparato: t.aparato))
+            case "sincronizar":
+                t.sincronizar(reclamar: TemporizadorReglas.reclamar(pagina: (d["reclamar"] as? Bool) == true, aparato: t.aparato))
+                // La misma señal trae lo que Juan pidió buscar en su teléfono (BuscarTelefono.swift): sin pedido no pasa nada. Decisión 260 del Hub (docs/decisiones/260-alma-busca-en-tu-telefono.md)
+                if (d["reclamar"] as? Bool) == true { Task { @MainActor in BuscarTelefono.shared.revisar() } }
             default: break
             }
             responder(TemporizadorReglas.funcionPagina, [t.estadoParaPagina()], seguro: true)

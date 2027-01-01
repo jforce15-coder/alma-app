@@ -46,6 +46,7 @@ struct ContentView: View {
     @State private var sala = false   // La Sala de Alma a pantalla completa (SalaVista.swift, alma://sala)
     @State private var salaDireccion = SalaReglas.direccion(codigo: nil)
     @State private var ordenar = false   // Ordenar el teléfono (OrdenarVista.swift, alma://ordenar): fotos y archivos
+    @State private var buscarTelefono = false   // Buscar en mi teléfono (BuscarTelefonoVista.swift): lo que Alma busca porque él se lo pidió
     @State private var ordenarArranque: CarpetaReglas.Arranque?   // la Carpeta de archivos o un aviso del Ritmo: ya ordenando (OrdenarRitmo.swift)
     @ObservedObject private var voz = VozNativa.shared
     /// El Giro sin cortes (GiroVista.swift): el color del cielo que dijo la página, para el fondo detrás de ella.
@@ -90,7 +91,7 @@ struct ContentView: View {
     /// se agrega aquí; las de otro archivo se anotan en PantallasEncima (Progreso, el Xbox).
     private var pantallasPropias: [Bool] {
         [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, vozID, miVoz, spotify, alice, listaAlice,
-         ajustesAlice, creator, sesiones, camara, clubs, sala, ordenar, llamada.wrappedValue, nav.verPestanas]
+         ajustesAlice, creator, sesiones, camara, clubs, sala, ordenar, buscarTelefono, llamada.wrappedValue, nav.verPestanas]
     }
 
     /// Pantalla propia (toda página de Spacio AM, no una lista; Juan, 12-dic-2026): sin barra de dirección, sin pestañita,
@@ -254,6 +255,8 @@ struct ContentView: View {
             // Ordenar el teléfono (OrdenarVista.swift): Ajustes, alma://ordenar o Siri; la llamada se baja.
             // La Carpeta de archivos («Ordenar ahora») y los avisos del Ritmo llegan con su arranque (CarpetaReglas.Arranque).
             .background { Color.clear.sheet(isPresented: $ordenar) { OrdenarVista(arranque: ordenarArranque).presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            // Buscar en mi teléfono (BuscarTelefonoVista.swift): la hoja sale sola cuando la app toma un pedido de Juan.
+            .modifier(HojaBuscarTelefono(abierta: $buscarTelefono, llamadaOculta: $llamadaOculta))
             .onReceive(NotificationCenter.default.publisher(for: .abrirOrdenar)) { n in
                 ordenarArranque = n.userInfo?["arranque"] as? CarpetaReglas.Arranque; llamadaOculta = true; ordenar = true
             }

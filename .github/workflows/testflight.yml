@@ -805,6 +805,40 @@ jobs:
           xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
           /tmp/ordenar
 
+      # Buscar en mi teléfono (Juan, 31-dic-2026: «Alma debería tener acceso a mis fotos»). Decisión 260 del Hub
+      # (docs/decisiones/260-alma-busca-en-tu-telefono.md): lo de Ordenar sigue sin salir del teléfono (el paso de arriba no
+      # cambió); aquí sí sale algo, y este paso cuida qué: una sola salida, solo con un pedido suyo y la app al frente, solo lo
+      # que arma entrega() (pocas cosas, reducidas, nunca con personas), y nada se borra, se mueve, se guarda ni se registra.
+      - name: Probar Buscar en mi teléfono
+        if: env.SUBIR != 'true'
+        run: |
+          F="Alma/BuscarTelefono.swift Alma/BuscarTelefonoReglas.swift Alma/BuscarTelefonoVista.swift"
+          if grep -nE 'URLSession|URLRequest|Llave\.leer|NWConnection|WKWebView|CKContainer|evaluateJavaScript|responder\(' $F; then
+            echo "::error::Buscar en mi teléfono tiene una sola salida: BuscarTelefonoHub.pedir (Alma/BuscarTelefonoHub.swift). Úsala; no abras otra."; exit 1
+          fi
+          if grep -rn 'BuscarTelefonoHub\.pedir' --include='*.swift' . | grep -v '^\./Alma/BuscarTelefono\.swift:' | grep .; then
+            echo "::error::BuscarTelefonoHub.pedir solo la llama BuscarTelefono (con un pedido de Juan)."; exit 1
+          fi
+          [ "$(grep -c 'BuscarTelefonoHub\.pedir(' Alma/BuscarTelefono.swift)" = "3" ] && [ "$(grep -c 'BuscarTelefonoHub.pedir(e.cuerpo, ' Alma/BuscarTelefono.swift)" = "1" ] \
+            && grep -q 'let e = R.entrega(p, orden, noPude: no)' Alma/BuscarTelefono.swift && grep -q 'guard let p = R.pedido(j, ahora: Date())' Alma/BuscarTelefono.swift \
+            && grep -q 'guard R.puedeEmpezar(alFrente: UIApplication.shared.applicationState == .active' Alma/BuscarTelefono.swift \
+            || { echo "::error file=Alma/BuscarTelefono.swift::Solo sale lo que arma BuscarTelefonoReglas.entrega, con un pedido vivo del Hub (R.pedido) y la app al frente (R.puedeEmpezar): tomar, soltar y entregar, nada más."; exit 1; }
+          if grep -nE 'deleteAssets|performChanges|removeItem|trashItem|moveItem|copyItem|createFile|createDirectory|\.write\(|guardarIndice|isNetworkAccessAllowed = true|startDownloadingUbiquitousItem|includeHiddenAssets = true|print\(|NSLog|os_log|Logger\(|anotar\(' $F Alma/BuscarTelefonoHub.swift; then
+            echo "::error::Buscar en mi teléfono solo lee: no borra, no mueve, no guarda lo leído, no baja de iCloud, no mira lo oculto y no deja registro."; exit 1
+          fi
+          grep -q 'op.isNetworkAccessAllowed = false' Alma/BuscarTelefono.swift && grep -q 'op.includeHiddenAssets = false' Alma/BuscarTelefono.swift && grep -q 'URLSessionConfiguration.ephemeral' Alma/BuscarTelefonoHub.swift \
+            && [ "$(grep 'reducida' Alma/BuscarTelefono.swift | grep -c 'imagen: gente == false ? ')" = "2" ] && ! grep 'reducida' Alma/BuscarTelefono.swift | grep -vE 'gente == false|func reducida' | grep -q . && [ "$(grep -c 'jpegData(' Alma/BuscarTelefono.swift)" = "1" ] \
+            || { echo "::error file=Alma/BuscarTelefono.swift::Una imagen solo se prepara para salir si seguro no hay personas (gente == false), sin bajar de iCloud ni mirar lo oculto."; exit 1; }
+          if grep -rn 'BuscarTelefono\.shared\.revisar()' --include='*.swift' . | grep -vE '^\./Alma/(Puente|Companero)\.swift:' | grep .; then
+            echo "::error::La búsqueda solo empieza por los dos caminos de siempre: la señal de la página (Puente) y el latido (Companero)."; exit 1
+          fi
+          # El permiso dice la verdad: lo que pasa en el teléfono y lo que sale.
+          L=$(grep 'NSPhotoLibraryUsageDescription:' project.yml)
+          echo "$L" | grep -q 'le manda solo las pocas que encajan' && ! echo "$L" | grep -qi 'nada sale' \
+            || { echo "::error file=project.yml::El permiso de Fotos tiene que decir que, cuando él pide buscar, Alma recibe las pocas fotos que encajan (y no prometer que nada sale)."; exit 1; }
+          xcrun swiftc Alma/BuscarTelefonoReglas.swift Pruebas/BuscarTelefono/main.swift -o /tmp/buscar-telefono
+          /tmp/buscar-telefono
+
       # Liberar espacio (Juan, 18-dic-2026): lo que sobra en grupos (Clase › carpeta › subcarpeta › año) con conteo, espacio y
       # muestra; nunca recuerdos ni lo que la persona tomó. Incluye la prueba de que una foto protegida nunca entra a un grupo.
       - name: Probar Liberar espacio

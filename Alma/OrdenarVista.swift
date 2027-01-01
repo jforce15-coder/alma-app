@@ -1177,6 +1177,7 @@ struct TarjetaArchivosOrdenar: View {
     @ObservedObject private var a = OrdenarArchivos.shared
     @Binding var eligiendoCarpeta: Bool
     @Binding var confirmarMover: Bool
+    @State private var dondeBusca = false
     typealias R = OrdenarReglas
 
     var body: some View {
@@ -1188,6 +1189,11 @@ struct TarjetaArchivosOrdenar: View {
                         .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
                 }
             }.disabled(a.paso.trabajando)
+            // Las carpetas donde Alma puede buscar cuando se lo piden (BuscarTelefono.swift): solo lee. Decisión 260 del Hub (docs/decisiones/260-alma-busca-en-tu-telefono.md)
+            Button { dondeBusca = true } label: {
+                Label("Dónde busca Alma", systemImage: "magnifyingglass").font(Tipo.sans(15, .medium))
+            }
+            .sheet(isPresented: $dondeBusca) { CarpetasBuscarVista().presentationDragIndicator(.visible) }
             if a.carpetaNombre != nil {
                 Toggle("Incluir subcarpetas", isOn: $a.incluirSubcarpetas).font(Tipo.sans(14)).disabled(a.paso.trabajando)
                 estado
