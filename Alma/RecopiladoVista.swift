@@ -77,12 +77,12 @@ struct RecopiladoVista: View {
         .fullScreenCover(item: $grande) { e in MomentEnGrande(e: e) }
         // Se vuelve a leer si cambian los rollos (un Moment nuevo, un rollo borrado).
         .task(id: rollos.rollos.map { $0.id.uuidString + "\($0.tomas.count)" }) { await cargar() }
-        .alert("No se pudo armar", isPresented: Binding(get: { falla != nil }, set: { if !$0 { falla = nil } })) {
+        .alert("No se pudo guardar", isPresented: Binding(get: { falla != nil }, set: { if !$0 { falla = nil } })) {
             Button("Entendido", role: .cancel) { falla = nil }
         } message: { Text(falla ?? "") }
         .alert("Nombre de la Session", isPresented: Binding(get: { porNombrar != nil }, set: { if !$0 { porNombrar = nil } }), presenting: porNombrar) { s in
             TextField("Camino al río", text: $nombre)
-            Button("Guardar") { guardado.cambiar(S.nombrar(s, nombre, guardado.ajustes)) }
+            Button("Guardar") { corrige(S.nombrar(s, nombre, guardado.ajustes)) }
             Button("Cancelar", role: .cancel) {}
         } message: { _ in Text("También es el título de su video. Vacío, vuelve a su fecha.") }
     }
@@ -146,7 +146,7 @@ struct RecopiladoVista: View {
             hacer: { hacerVideo(s) },
             ver: { if let hecho { video = VideoDeSession(id: hecho) } },
             nombrar: { nombre = s.nombre ?? ""; porNombrar = s },
-            unir: anterior.map { a -> () -> Void in { guardado.cambiar(S.unir(s, con: a, guardado.ajustes)) } })
+            unir: anterior.map { a -> () -> Void in { corrige(S.unir(s, con: a, guardado.ajustes)) } })
     }
 
     /// Con un solo Moment escogido: corregir su Session.
@@ -163,7 +163,7 @@ struct RecopiladoVista: View {
 
     private func botonChico(_ titulo: String, _ cambio: @escaping (S.Ajustes) -> S.Ajustes) -> some View {
         Button {
-            guardado.cambiar(cambio(guardado.ajustes))
+            corrige(cambio(guardado.ajustes))
             elegidos = []
         } label: {
             Text(titulo).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta).multilineTextAlignment(.center)
@@ -250,6 +250,15 @@ struct RecopiladoVista: View {
         cargado = true
     }
 
+    /// Guarda una corrección de las Sessions y, si no quedó escrita, lo dice (cuando ya se cerró el menú o el aviso de donde salió).
+    private func corrige(_ n: S.Ajustes) {
+        guard !guardado.cambiar(n) else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            falla = "El cambio se ve ahora, pero no quedó guardado en el teléfono. Tus Moments siguen ahí. Revisa si hay espacio y prueba otra vez."
+        }
+    }
+
     /// Un toque: la Session se vuelve video (SessionMoments.hacerVideo) y se abre.
     private func hacerVideo(_ s: S.Session) {
         guard haciendo == nil else { return }
@@ -257,7 +266,7 @@ struct RecopiladoVista: View {
         Task { @MainActor in
             let v = await guardado.hacerVideo(s, de: todos)
             haciendo = nil
-            if let v { video = v } else { falla = "No se pudo hacer el video de esta Session. Prueba otra vez." }
+            if let v { video = v } else { falla = "El video de esta Session no quedó guardado en el teléfono. Tus Moments siguen ahí. Revisa si hay espacio y prueba otra vez." }
         }
     }
 
@@ -271,7 +280,7 @@ struct RecopiladoVista: View {
                 elegidos = []
                 abierto = r.id
             } else {
-                falla = "No se pudieron juntar los Moments. Prueba otra vez."
+                falla = "El Recopilado no quedó guardado en el teléfono. Tus Moments siguen ahí. Revisa si hay espacio y prueba otra vez."
             }
         }
     }

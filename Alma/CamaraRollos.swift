@@ -300,8 +300,9 @@ final class RollosCamara: ObservableObject {
 
     /// Arma un Recopilado: un rollo nuevo con los Moments escogidos, en ese orden, que se edita como cualquier rollo. Cada archivo
     /// se enlaza (enlace duro: no ocupa más espacio) y, si no se puede, se copia. Los Moments de origen no se mueven ni se
-    /// borran; borrar uno de los dos rollos no toca el archivo del otro. Devuelve nil si quedaron menos de `minimo`. `vestir` le
-    /// pone la receta antes de guardarlo (el video de una Session: SessionMomentsReglas.vestir).
+    /// borran; borrar uno de los dos rollos no toca el archivo del otro. Devuelve nil si quedaron menos de `minimo` o si el rollo no
+    /// quedó escrito en el teléfono (tras dos intentos): entonces no sale en la lista y no se borra nada. `vestir` le pone la
+    /// receta antes de guardarlo (el video de una Session: SessionMomentsReglas.vestir).
     func recopilar(_ elegidos: [RecopiladoReglas.Elegible], minimo: Int = RecopiladoReglas.minimo, vestir: (R.Rollo) -> R.Rollo = { $0 }) async -> R.Rollo? {
         guard RecopiladoReglas.puedeArmar(elegidos.map(\.id), minimo: minimo) else { return nil }
         let id = UUID()
@@ -329,8 +330,8 @@ final class RollosCamara: ObservableObject {
             return nil
         }
         let r = vestir(RecopiladoReglas.armar(quedan, id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date()))
+        guard escribir(r) || escribir(r) else { return nil }
         rollos.insert(r, at: 0)
-        escribir(r)
         return r
     }
 

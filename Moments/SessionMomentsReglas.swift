@@ -317,13 +317,15 @@ enum SessionMomentsReglas {
         return n
     }
 
-    /// Lo que se le dice a la persona cuando no entraron todos; nil si entraron.
-    static func aviso(_ e: Eleccion) -> String? {
-        guard e.ids.count < e.total else { return nil }
-        var t = "Usé \(e.ids.count) de \(e.total) Moments"
+    /// Lo que se le dice a la persona cuando no entraron todos; nil si entraron. `sinLeer`: escogidos cuyo archivo no se pudo leer.
+    static func aviso(_ e: Eleccion, sinLeer: Int = 0) -> String? {
+        let usados = e.ids.count - sinLeer
+        guard usados < e.total else { return nil }
+        var t = "Usé \(usados) de \(e.total) Moments"
         if e.ids.count < e.total - e.parecidos { t += ", repartidos por toda la salida" }
         t += "."
         if e.parecidos > 0 { t += e.parecidos == 1 ? " Uno quedó fuera por ser casi igual a otro." : " \(e.parecidos) quedaron fuera por ser casi iguales a otros." }
+        if sinLeer > 0 { t += sinLeer == 1 ? " Uno no se pudo leer." : " \(sinLeer) no se pudieron leer." }
         return t
     }
 }

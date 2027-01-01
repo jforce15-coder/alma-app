@@ -17,15 +17,19 @@ final class SessionMoments: ObservableObject {
         ajustes = (try? Data(contentsOf: Self.archivo)).flatMap { try? JSONDecoder().decode(S.Ajustes.self, from: $0) } ?? S.Ajustes()
     }
 
-    func cambiar(_ n: S.Ajustes) {
-        guard n != ajustes, let data = try? JSONEncoder().encode(n) else { return }
+    /// Aplica lo corregido y dice si quedó escrito en el teléfono.
+    @discardableResult
+    func cambiar(_ n: S.Ajustes) -> Bool {
+        guard n != ajustes else { return true }
+        guard let data = try? JSONEncoder().encode(n) else { return false }
         ajustes = n
         var u = Self.archivo
         try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard (try? data.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
         var v = URLResourceValues()
         v.isExcludedFromBackup = true
         try? u.setResourceValues(v)
+        return true
     }
 
     /// Mientras se hace el archivo, la pantalla no se apaga: apagada, iOS lo corta. Al terminar queda como estaba.
@@ -46,7 +50,7 @@ final class SessionMoments: ObservableObject {
     /// El rollo del video ya hecho de una Session, si todavía existe.
     func video(_ s: S.Session) -> UUID? { s.video.flatMap { RollosCamara.shared.rollo($0)?.id } }
 
-    /// Un toque: escoge, ordena, recorta y viste. Devuelve el rollo del video, o nil si no se pudo juntar.
+    /// Un toque: escoge, ordena, recorta y viste. Devuelve el rollo del video, o nil si no se pudo juntar o no quedó escrito.
     func hacerVideo(_ s: S.Session, de todos: [RecopiladoReglas.Elegible]) async -> VideoDeSession? {
         let porId = Dictionary(todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // Solo se miran los que se grabaron casi seguidos; con la miniatura, que ya está hecha para la cuadrícula.
@@ -58,7 +62,7 @@ final class SessionMoments: ObservableObject {
         let titulo = S.portada(s)
         guard let r = await RollosCamara.shared.recopilar(eleccion.ids.compactMap { porId[$0] }, minimo: 1, vestir: { S.vestir($0, titulo: titulo) }) else { return nil }
         cambiar(S.conVideo(s, r.id, ajustes))
-        return VideoDeSession(id: r.id, aviso: S.aviso(eleccion))
+        return VideoDeSession(id: r.id, aviso: S.aviso(eleccion, sinLeer: eleccion.ids.count - r.tomas.count))
     }
 
     /// La imagen en 8 × 8 puntos de color, de 0 a 1.

@@ -115,6 +115,7 @@ let h = Dictionary(uniqueKeysWithValues: zip(ids(trio), [gris, casi, otra, otra]
 let et = S.elegir(trio, huellas: h)
 revisa(et.ids == [ids(trio)[0], ids(trio)[2], ids(trio)[3]] && et.parecidos == 1, "dos casi iguales seguidas: queda una; lejos en el tiempo no se comparan")
 revisa(S.aviso(et) == "Usé 3 de 4 Moments. Uno quedó fuera por ser casi igual a otro.", "y también lo dice")
+revisa(S.aviso(et, sinLeer: 1) == "Usé 2 de 4 Moments. Uno quedó fuera por ser casi igual a otro. Uno no se pudo leer.", "si un archivo no se pudo leer, lo dice")
 revisa(S.porMirar(trio) == Set(ids(trio).prefix(3)), "solo se miran los que se grabaron casi seguidos")
 let gemelas = salida([0, 1, 2])
 revisa(S.elegir(gemelas, huellas: Dictionary(uniqueKeysWithValues: ids(gemelas).map { ($0, gris) })).ids == [ids(gemelas)[0], ids(gemelas)[2]], "si todas se parecen, quedan la primera y la última")
