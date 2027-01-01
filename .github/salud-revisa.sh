@@ -26,7 +26,7 @@ cuenta)
   pide() { grep -qF -- "$2" "$1" || falta "$1" "$2"; }
   trozo() { awk -v de="$2" -v a="$3" 'index($0,de){d=1;n=0} d&&n&&index($0,a){exit} d{print;n++}' "$1"; }
   P=Alma/Puente.swift
-  for c in health camara_salud salud anillo; do
+  for c in health camara_salud salud anillo anilloBle; do
     T=$(trozo "$P" "case \"$c\":" '        case "' | head -3); grep -qF 'guard m.frameInfo.isMainFrame, SaludCuenta.puede else' <<< "$T" || falta "$P" "guard m.frameInfo.isMainFrame, SaludCuenta.puede else en case \"$c\""
   done
   [ "$(trozo Alma/AlmaApp.swift 'CuerpoPropioReglas.esFigura(' '        else if' | grep -cF 'guard SaludCuenta.puede else')" = 1 ] || falta Alma/AlmaApp.swift 'guard SaludCuenta.puede else (una figura que llega)'
@@ -43,7 +43,11 @@ cuenta)
   A=Alma/AnilloAlma.swift; pide Alma/Health/SaludCuenta.swift 'AnilloAlma.shared.cambioLaCuenta()'; pide "$P" 'if SaludCuenta.puede { self?.responder("AlmaAnillo.evento"'
   pide Alma/VozNativa.swift 'if esAlma, SaludCuenta.puede, let fa = AnilloAlma.shared.ficha'
   trozo Alma/VozNativa.swift 'if AnilloAlma.herramientas.contains(nombre) {' 'AnilloAlma.shared.correr(' | grep -qF 'guard SaludCuenta.puede else' || falta Alma/VozNativa.swift 'guard SaludCuenta.puede else en las herramientas del anillo'
-  for q in 'options: [.atomic, .completeFileProtection]' 'isExcludedFromBackup = true' 'removeObject(forKey: "anillo_memoria")' 'if caja.anota(yo, pidio: pidio ?? yo, cambio) { guardar() }' 'if !caja.abre(d, SaludCuenta.quien) { AnilloGuardado.borra() }' 'caja.esDe(SaludCuentaReglas.quien(sesion: sesion, cerrada: LoDeHoy.yo() == nil))' 'caja = .init(); aviso = ""; abierto = true; falta = false'; do pide "$A" "$q"; done
+  for q in 'options: [.atomic, .completeFileProtection]' 'isExcludedFromBackup = true' 'var memoria: AnilloDatos.Memoria { caja.para(SaludCuenta.quien) }' 'guard SaludCuenta.puede, Anillo.hayGuardado, Anillo.shared.listo, !sincronizando' 'if caja.anota(yo, pidio: pidio ?? yo, cambio) { guardar() }' 'if !caja.abre(d, SaludCuenta.quien) { AnilloGuardado.borra() }' 'caja.esDe(SaludCuentaReglas.quien(sesion: sesion, cerrada: LoDeHoy.yo() == nil))' 'caja = .init(); aviso = ""; abierto = true; falta = false'; do pide "$A" "$q"; done
+  # Lo que quedó de antes, sin su cuenta, se quita siempre al abrir la app, antes de preguntar si hay un anillo; y el diagnóstico lo manda solo ella.
+  trozo "$A" 'static func quitaLoDeAntes()' 'private init()' | grep -qF 'removeObject(forKey: "anillo_memoria")' || falta "$A" 'quitaLoDeAntes() quita anillo_memoria'
+  trozo Alma/AlmaApp.swift '    init() {' 'if Anillo.hayGuardado' | grep -qE '^        AnilloAlma\.quitaLoDeAntes\(\)' || falta Alma/AlmaApp.swift 'AnilloAlma.quitaLoDeAntes() en el init, antes de if Anillo.hayGuardado'
+  trozo Alma/DiagnosticoAnillo.swift 'func mandar() {' 'Llave.leer(' | grep -qF 'guard SaludCuenta.puede else' || falta Alma/DiagnosticoAnillo.swift 'guard SaludCuenta.puede else en mandar()'
   if grep -nE 'UserDefaults\.standard\.(set|data)\(' "$A" | grep -vF 'UserDefaults.standard.set(ahora, forKey: claveSubida)' | grep .; then falta "$A" 'las lecturas van en AnilloGuardado, no en UserDefaults'; fi
   if grep -rnE '[^A-Za-z]SaludVista\(' Alma Clubs Moments --include='*.swift' | grep -vE '^Alma/(ContentView|Health/EscenaSalud)\.swift:' | grep .; then falta Alma/Health/SaludVista.swift 'SaludVista solo se abre desde ContentView y la escena'; fi
   ;;

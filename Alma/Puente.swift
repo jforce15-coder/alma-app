@@ -336,7 +336,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirMiVoz, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
-        case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa
+        case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa, con la misma regla que Health
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { return }
             NotificationCenter.default.post(name: .abrirDiagnosticoAnillo, object: nil)
         case "estabilizador":   // el Hub de antes (Ajustes → Diagnóstico); ahora vive en Wearables → Estabilizador → Avanzado (Estabilizador.swift): pantalla nativa; el Hub solo la muestra al principal
             NotificationCenter.default.post(name: .abrirEstabilizador, object: nil)

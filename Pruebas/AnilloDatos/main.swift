@@ -118,6 +118,8 @@ do {
     revisa(!c.esDe(nil) && !c.esDe(uno), "y nada que subir")
     revisa(c.anota(uno, pidio: uno) { $0.ritmo = .init(v: 70, t: 100); $0.pasos = .init(v: 1200, t: 100) } && c.esDe(uno), "con la cuenta puesta se guarda, y esa cuenta la sube")
     revisa(!c.esDe(dos) && !c.esDe(nil), "con otra cuenta, o sin sesión, no sube")
+    revisa(c.para(uno) == c.memoria && c.para(uno).ritmo?.v == 70, "la cuenta que tomó las lecturas las ve")
+    revisa([dos, "", nil].allSatisfy { c.para($0) == D.Memoria() } && D.Caja().para(nil) == D.Memoria(), "con otra cuenta, o sin sesión, salen vacías")
     revisa(!c.anota(dos, pidio: uno) { $0.oxigeno = .init(v: 97, t: 110) } && !c.anota(nil, pidio: uno) { $0.oxigeno = .init(v: 97, t: 110) } && c.memoria.oxigeno == nil, "una lectura que pidió una cuenta no entra con otra")
     let disco = try! JSONEncoder().encode(c)
     var d = D.Caja()

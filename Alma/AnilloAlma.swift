@@ -37,7 +37,8 @@ final class AnilloAlma: ObservableObject {
     typealias L = AnilloDatos.Lectura
 
     @Published private var caja = AnilloDatos.Caja()
-    var memoria: AnilloDatos.Memoria { caja.memoria }
+    /// Lo leído, solo para la cuenta que lo tomó; para cualquier otra, o sin sesión, sale vacío.
+    var memoria: AnilloDatos.Memoria { caja.para(SaludCuenta.quien) }
     @Published private(set) var conectado = false
     @Published private(set) var midiendo: AnilloDatos.Medida?
     /// Lo último que pasó (para la pantalla Wearables): «Midiendo…», «72 lpm», «El anillo parpadea».
@@ -57,8 +58,10 @@ final class AnilloAlma: ObservableObject {
     private var relojMedicion: Timer?
     private var sincronizando = false
 
+    /// Donde vivían antes las lecturas, sin su cuenta: se quita al abrir la app (AlmaApp.init), haya o no un anillo guardado.
+    static func quitaLoDeAntes() { UserDefaults.standard.removeObject(forKey: "anillo_memoria") }
+
     private init() {
-        UserDefaults.standard.removeObject(forKey: "anillo_memoria")   // donde vivía antes, sin su cuenta
         abre()
         // Con el teléfono bloqueado el archivo no se abre ni se escribe: lo leído espera en memoria hasta el desbloqueo.
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
@@ -183,9 +186,10 @@ final class AnilloAlma: ObservableObject {
         }
     }
 
-    /// Lee hoy (pasos y ritmo) y la batería. La usan la conexión y la pantalla Wearables.
+    /// Lee hoy (pasos y ritmo) y la batería. La usan la conexión y la pantalla Wearables. Sin un anillo guardado no toca `Anillo.shared`:
+    /// crearlo enciende el Bluetooth y puede pedir su permiso.
     func sincronizar() {
-        guard SaludCuenta.puede, Anillo.shared.listo, !sincronizando, medicion == nil else { return }
+        guard SaludCuenta.puede, Anillo.hayGuardado, Anillo.shared.listo, !sincronizando, medicion == nil else { return }
         sincronizando = true
         let mio = turno
         leerDia(0) { [weak self] _, _ in

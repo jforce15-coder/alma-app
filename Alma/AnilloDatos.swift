@@ -149,6 +149,8 @@ enum AnilloDatos {
         }
         /// ¿La cuenta con la que se va a mandar es la que tomó estas lecturas?
         func esDe(_ quien: String?) -> Bool { de != nil && de == quien }
+        /// Lo que se muestra o se dice: la memoria para la cuenta que la tomó, y vacía para las demás.
+        func para(_ quien: String?) -> Memoria { esDe(quien) ? memoria : Memoria() }
     }
 
     /// «hace un momento», «hace 5 min», «hace 2 h», «ayer a las 18:40», «el 14-nov a las 9:05».
