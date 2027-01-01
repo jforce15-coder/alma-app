@@ -66,7 +66,7 @@ private enum CuerpoPropioGuardado {
 #if !targetEnvironment(simulator)
         guard (try? FileManager.default.attributesOfItem(atPath: url(.nueva).path)[.protectionKey]) as? FileProtectionType == .complete else { borra(.nueva); throw R.Fallo.noSeGuardo }
 #endif
-        return try abre(.nueva)
+        do { return try abre(.nueva) } catch { borra(.nueva); throw error }   // la que no se puede enseñar no se queda
     }
     /// Por pedazos y con tope: lo que diga el sistema sobre el tamaño no basta.
     private static func junta(_ u: URL) throws -> Data {
