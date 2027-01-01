@@ -64,6 +64,8 @@ vale((0...100).allSatisfy { let q = Double($0) / 100; return R.velo(q, reducido:
 // 6b · Body: la misma figura en el mismo lugar, y la cámara se acerca a la cabeza y los hombros
 vale((0...20).allSatisfy { let q = 1 + Double($0) / 20; return R.falta(q, reducido: false) == 0 && R.velo(q, reducido: false) == 0 && R.seVe(q, reducido: true) == 1 }, "de Health a Body la figura no se mueve de su lugar")
 vale(R.acerca(0.7, reducido: false) == 1 && R.acerca(1, reducido: false) == 1 && R.acerca(2, reducido: false) == 1 + R.zoom && R.zoom <= 0.25 && R.mira <= 0.25, "se acerca un poco y solo hacia arriba: la cabeza y los hombros")
+vale([(956.0, 430.0), (667, 300), (1180, 420), (440, 130)].allSatisfy { alto, pie in (0...20).allSatisfy { let q = 1 + Double($0) / 20, y = alto - pie, c = alto * R.mira
+    return [false, true].allSatisfy { calma in abs((alto - R.maciza(pie: pie, alto: alto, q, reducido: calma)) - (c + (y - c) * R.acerca(q, reducido: calma))) < 1e-9 } } }, "la neblina tapa justo desde el botón del cubo mientras la cámara se acerca")
 vale(R.acerca(1.5, reducido: true) == 1, "con Reducir movimiento no se acerca")
 vale([false, true].allSatisfy { calma in (0...5).allSatisfy { o in R.seVa(o, 1, reducido: calma) == 1 && R.seVa(o, 2, reducido: calma) == 0 && R.llegaCuerpo(o, 1, reducido: calma) == 0 && R.llegaCuerpo(o, 2, reducido: calma) == 1 } }, "en Health solo los datos de Health, y en Body solo los de Body")
 vale([false, true].allSatisfy { calma in (0...100).allSatisfy { k in (0...5).allSatisfy { a in (0...5).allSatisfy { b in let q = 1 + Double(k) / 100; return min(R.seVa(a, q, reducido: calma), R.llegaCuerpo(b, q, reducido: calma)) < 0.001 } } } }, "nunca hay dos cifras una encima de otra")

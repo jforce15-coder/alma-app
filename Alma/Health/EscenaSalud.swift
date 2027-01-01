@@ -132,7 +132,7 @@ struct EscenaSaludCapa: View {
 struct EscenaSube: ViewModifier {
     @ObservedObject var cuadro: EscenaSalud.Cuadro
     let alto: CGFloat
-    /// Desde dónde, contando de abajo, van los datos y los botones: en Body la neblina llega hasta ahí.
+    /// Desde dónde, contando de abajo, van los datos y el botón del cubo: en Body la neblina llega hasta ahí.
     let pie: CGFloat
     func body(content: Content) -> some View {
         let r = EscenaSaludReglas.self, cerca = CGFloat(r.acerca(cuadro.s, reducido: cuadro.reducido)), niebla = r.neblinaCuerpo(cuadro.s, reducido: cuadro.reducido), h = alto * CGFloat(r.neblina), velo = r.velo(cuadro.s, reducido: cuadro.reducido)
@@ -140,7 +140,8 @@ struct EscenaSube: ViewModifier {
             .scaleEffect(cerca, anchor: UnitPoint(x: 0.5, y: CGFloat(r.mira)))
             .overlay(alignment: .bottom) {
                 // Tapa también el botón del cubo, que es de Health: en Body no se ve ni se toca.
-                VStack(spacing: 0) { LinearGradient(colors: [Tinta.papel.opacity(0), Tinta.papel], startPoint: .top, endPoint: .bottom).frame(height: alto * 0.16); Tinta.papel.frame(height: pie) }
+                VStack(spacing: 0) { LinearGradient(colors: [Tinta.papel.opacity(0), Tinta.papel], startPoint: .top, endPoint: .bottom).frame(height: alto * 0.1)
+                    Tinta.papel.frame(height: max(0, CGFloat(r.maciza(pie: Double(pie), alto: Double(alto), cuadro.s, reducido: cuadro.reducido)))) }
                     .contentShape(Rectangle()).opacity(niebla).allowsHitTesting(niebla > 0.1).accessibilityHidden(true)
             }
             .clipped()
