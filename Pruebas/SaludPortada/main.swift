@@ -57,6 +57,11 @@ vale(!S.alLado(ancho: 820, alto: 1180, orilla: 0, arriba: 24, abajo: 20, cuantos
 vale(S.alLado(ancho: 1180, alto: 820, orilla: 0, arriba: 24, abajo: 20, cuantos: 3) && S.alLado(ancho: 1366, alto: 1024, orilla: 0, arriba: 24, abajo: 20, cuantos: 3), "iPad acostado: al lado")
 vale(!S.alLado(ancho: 590, alto: 820, orilla: 0, arriba: 24, abajo: 20, cuantos: 3) && !S.alLado(ancho: 900, alto: 820, orilla: 0, cuantos: 3), "ventana partida o casi cuadrada: abajo")
 vale(!S.alLado(ancho: 852, alto: 393, orilla: 59, cuantos: 0), "sin datos no hay columna")
+// En la escena, acostado: al ancho se le quita el menú de la página (con la orilla del teléfono) y queda la orla de 40.
+for (w, h, menu, orilla) in [(667.0, 375.0, 126.0, 40.0), (844, 390, 169, 47), (956, 440, 172, 62), (1180, 820, 158, 40)] {
+    vale(S.alLado(ancho: w - menu, alto: h, orilla: orilla, abajo: 21, silueta: S.siluetaEscena), "escena acostada de \(Int(w)) × \(Int(h)): los datos al lado, con la cara libre")
+}
+vale(!S.alLado(ancho: 500, alto: 390, orilla: 59, abajo: 21, silueta: S.siluetaEscena), "si ni así caben, abajo")
 vale(!S.alLado(ancho: .nan, alto: 393, orilla: 0, cuantos: 3) && !S.alLado(ancho: 852, alto: 0, orilla: 0, cuantos: 3) && !S.alLado(ancho: 852, alto: 393, orilla: .infinity, cuantos: 3) && !S.alLado(ancho: -852, alto: 393, orilla: 0, cuantos: 3), "con medidas rotas, abajo")
 vale(!S.alLado(ancho: 1000, alto: 330, orilla: 0, cuantos: 3) && S.alLado(ancho: 1000, alto: 330, orilla: 0, cuantos: 2), "en una ventana baja la columna solo va al lado si cabe entera")
 vale(S.altoColumna(0) == 0 && S.altoColumna(1) == S.altoDato && S.altoColumna(3) == 3 * S.altoDato + 2 * S.hueco && S.altoColumna(9) == S.altoColumna(3), "la columna mide sus datos y los huecos entre ellos")
