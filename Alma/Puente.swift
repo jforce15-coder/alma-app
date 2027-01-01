@@ -431,9 +431,17 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "fotosContactos":   // la bandeja del Hub: los números sin foto → la foto del contacto que coincide (FotosContactosIOS.swift, Hub #567 T4)
             FotosContactosLector.shared.buscar(d["numeros"] as? [Any] ?? []) { [weak self] r in self?.responder("AlmaFotosCt.evento", [r]) }
         case "health":   // Health es nativo (Health/SaludVista.swift): se abre encima de la página
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { return }   // Health es solo de Juan, también en la app; como camara_salud: solo la página principal
             NotificationCenter.default.post(name: .abrirSalud, object: nil)
             responder("AlmaHealth.abierto", [true])
+        case "camara_salud":   // La cámara baja a Health dentro del inicio (Health/EscenaSalud.swift): { meta: 0 | 1 | 2, banda, lado } · { que: "carga" }
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { return }
+            if d["que"] as? String == "carga" { EscenaSalud.shared.corta(); return }
+            EscenaSalud.shared.avisa = { [weak self] t in self?.responder("AlmaSaludEscena.tramo", [t], seguro: true) }
+            EscenaSalud.shared.avisaCorte = { [weak self] in self?.responder("AlmaSaludEscena.corta", [true], seguro: true) }
+            if !EscenaSalud.shared.pedir(d["meta"], banda: d["banda"], lado: d["lado"]) { responder("AlmaSaludEscena.no", [true], seguro: true) }
         case "salud":
+            guard m.frameInfo.isMainFrame, SaludCuenta.puede else { responder("AlmaSalud.datos", [["permiso": false]]); return }   // como camara_salud: solo la página principal
             Salud.shared.manejar(d["que"] as? String ?? "leer") { [weak self] datos in self?.responder("AlmaSalud.datos", [datos]) }
         default: break
         }
@@ -520,7 +528,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         switch d["que"] as? String ?? "" {
         case "configurar":
             if let u = d["url"] as? String, let t = d["token"] as? String, let s = d["sesion"] as? String { v.configurar(url: u, token: t, sesion: s) }
-        case "salir": LoDeHoy.shared.salir(); MundosGuardados.cambioLaCuenta(); Task { @MainActor in ProgresoPedidos.shared.salir() }   // cerrar sesión (Hub alma/inicio.html): lo de hoy guardado se borra (Decisión 173) y la copia del Progreso también (Decisión 195)
+        case "salir": let salud = SaludCuenta.quien; LoDeHoy.shared.salir(); SaludCuenta.cambio(desde: salud); MundosGuardados.cambioLaCuenta(); Task { @MainActor in ProgresoPedidos.shared.salir() }   // cerrar sesión (Hub alma/inicio.html): lo de hoy guardado se borra (Decisión 173) y la copia del Progreso también (Decisión 195)
         case "anillo": v.ponerModoAnillo((d["on"] as? Bool) ?? false)
         case "alternar": v.alternar()
         case "hablar":   // la roca del inicio abre la conversación; la de la Cocina también, con lo que se ve (Hub js/alma-cocina.js)

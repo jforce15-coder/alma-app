@@ -213,6 +213,25 @@ enum BodySkillsReglas {
         return "\(abs(i - d))° de diferencia: llega más el lado \(i > d ? "izquierdo" : "derecho")"
     }
 
+    // MARK: Las tarjetas de Body en la escena de Health
+
+    /// Un dato junto a la figura. Sin valor, dice que falta.
+    struct Tarjeta: Equatable, Identifiable {
+        let id: String, nombre: String, valor: String?, unidad: String, cuando: String
+        /// «ml/kg·min» no se lee bien en voz alta: basta la cifra.
+        var voz: String { valor.map { "\(nombre): \($0)\(unidad == "años" || unidad == "año" ? " \(unidad)" : "")" } ?? "\(nombre): sin dato" }
+    }
+    /// Las seis, siempre en el mismo lugar: la edad de cada componente, la biológica y el VO2 máx. Aquí nunca va el peso ni lo que deja
+    /// sacarlo (dicePeso): junto a la figura no hay «Mostrar».
+    static func tarjetas(_ l: [BodySkillsMedicion], vo2: Lectura?, hoy: String, _ cal: Calendar = .current) -> [Tarjeta] {
+        let c: [Tarjeta] = [BodySkillsComponente.fuerza, .flexibilidad, .cardio, .metabolismo, .edad].map { k in
+            let u = componente(k, l).last
+            return Tarjeta(id: k.rawValue, nombre: k.nombre, valor: u.map { "\($0.valor)" }, unidad: u?.valor == 1 ? "año" : "años", cuando: u.map { corta($0.dia, hoy: hoy) } ?? "")
+        }
+        let v = vo2.flatMap { x in cifra(.vo2, x.valor, libras: false, pulgadas: false).map { ($0, corta(dia(x.fecha, cal), hoy: hoy)) } }
+        return c + [Tarjeta(id: Medida.vo2.rawValue, nombre: Medida.vo2.nombre, valor: v?.0.valor, unidad: v?.0.unidad ?? "", cuando: v?.1 ?? "")]
+    }
+
     // MARK: Lo de Apple Salud
 
     enum Medida: String, CaseIterable, Identifiable {

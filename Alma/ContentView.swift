@@ -139,14 +139,15 @@ struct ContentView: View {
             // Un toque apaga o prende «Seguirme»; mantener presionado abre la cámara con el recuadro (CamaraSeguimiento.swift).
             .overlay(alignment: .topLeading) { IconitoCamara().padding(.leading, 6) }
             .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
-            .fullScreenCover(isPresented: $salud) { SaludVista() }
+            .fullScreenCover(isPresented: $salud) { SaludVista(cierra: { salud = false }) }
             .background { Color.clear.fullScreenCover(isPresented: llamada) { LlamadaVista(voz: voz) { llamadaOculta = true } } }
             .onChange(of: voz.estado) { _, e in
                 let viva = e == .hablando || e == .conectando
-                if !viva { llamadaOculta = false }
+                if !viva { llamadaOculta = false } else { EscenaSalud.shared.volver() }   // Alma y su roca vuelven a la vista
                 AlmaExpandida.shared.llamada(viva: viva)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirSalud)) { _ in Portal.shared.pasar(tono: .claro) { salud = true } }
+            // Con la escena ya puesta no se abre otra encima.
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSalud)) { _ in if SaludCuenta.puede, !EscenaSalud.shared.montada { Portal.shared.pasar(tono: .claro) { salud = true } } }
             // Manos de Alma (navegador): Alma lee o actúa en la página; la pantalla de la llamada se baja para que la veas.
             .onReceive(NotificationCenter.default.publisher(for: .manosAlma)) { _ in llamadaOculta = true }
             // Tarjeta de la llamada: «Abrir conversación» baja la pantalla de la llamada (sigue en la roca) y abre el Hub.
@@ -727,6 +728,8 @@ struct ContentView: View {
                         .ignoresSafeArea(.container, edges: hastaArriba || aTodaPantalla ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                         .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 }
+                // La cámara baja del inicio a Health: la misma pantalla, sin hoja encima (Health/EscenaSalud.swift).
+                AnyView(EscenaSaludCapa(enInicio: nav.enInicio))
                 capaPasos
                 // Los 4 te ayudan (Los4SenalanReglas): juntos debajo de la isla; el que sabe sale a señalar lo importante.
                 if presenciaLos4 != .nadie {

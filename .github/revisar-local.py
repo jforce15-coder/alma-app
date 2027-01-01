@@ -16,9 +16,10 @@ import glob, os, re, shutil, subprocess, sys
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 YML = os.path.join(RAIZ, '.github/workflows/testflight.yml')
 MAC = shutil.which('xcrun') is not None
+MAX_FLUJO = 510000   # un poco antes del tope de GitHub
 SOLO_MAC = re.compile(r'^\s*(xcrun\b|curl\b|tar\b|echo .*\|\s*shasum\b|shasum\b|/tmp/[\w.-]+(\s|$)|sudo\b|xcodebuild\b|brew\b)')
-# El paso del Ecosistema (.github/ecosistema.py) también tiene sustancia: corre aquí sin lo que pide la Mac.
-SUSTANCIA = re.compile(r'\b(grep|awk|test|\[)\b|\.github/ecosistema\.py\b')
+# El paso del Ecosistema (.github/ecosistema.py) y los de Health (.github/salud-revisa.sh) también tienen sustancia: corren aquí sin lo que pide la Mac.
+SUSTANCIA = re.compile(r'\b(grep|awk|test|\[)\b|\.github/ecosistema\.py\b|\.github/salud-revisa\.sh\b')
 MAX_LINEAS = 20
 
 # Avisos legibles (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra). Dentro de estas vistas de aviso la letra
@@ -160,6 +161,9 @@ def main():
         rel = os.path.relpath(m, RAIZ)
         if rel not in nombrados:
             fallas.append(('Pruebas sin paso', ['    ' + rel + ' no está en ningún paso «Probar …» de testflight.yml: agrégale su paso o bórrala.']))
+    corridas += 1
+    if os.path.getsize(YML) > MAX_FLUJO:
+        fallas.append(('Tamaño de testflight.yml', ['    Pesa %d bytes y GitHub rechaza entero un flujo de más de 512000 (no corre nada): pasa las revisiones largas de un paso a un .github/*.sh, como salud-revisa.sh.' % os.path.getsize(YML)]))
     for f in glob.glob(os.path.join(RAIZ, '.github/*.sh')):
         codigo, salida = correr('bash -n ' + f)
         corridas += 1

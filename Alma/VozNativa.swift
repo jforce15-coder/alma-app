@@ -520,7 +520,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Datos para pedir la ficha al Hub: dirección del Apps Script, llave de la app y la sesión firmada.
     func configurar(url: String, token: String, sesion: String) {
+        let salud = SaludCuenta.quien
         Llave.guardar("voz_url", url); Llave.guardar("voz_token", token); Llave.guardar("voz_sesion", sesion)
+        SaludCuenta.cambio(desde: salud)   // Health es solo de Juan: con otra cuenta se cierra
         SaludosGrabados.shared.actualizar()   // Saludos grabados (Hub #724): los que falten, en segundo plano
         LoDeHoy.shared.actualizar()   // Lo de hoy (Hub Decisión 173): con otro usuario borra la copia; si toca, pide la nueva
         MundosGuardados.cambioLaCuenta()   // Tus mundos: cada cuenta tiene los suyos
@@ -982,6 +984,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                 "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "vozId": true, "ordenar": true, "ordenarCarpeta": true, "camara": true, "contexto": true, "clubs": true, "entretenimiento": true, "alice": true, "aliceEnLinea": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
+        r["saludEnEscena"] = EscenaSalud.encendida   // Health y Body en el menú, y la cámara baja a Health (Health/EscenaSalud.swift)
         r["miVoz"] = true   // la app sabe abrir Mi voz, la primera grabación guiada (MiVoz.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
@@ -4016,6 +4019,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
 
     private func avisar() { emitir(resumen) }
+    /// Cambió algo que la página lee en el estado (SaludCuenta).
+    func avisaEstado() { avisar() }
     private func emitir(_ e: [String: Any]) { alEvento?(e) }
 
     /// Un segundo de silencio en WAV (PCM 16 bits, 8 kHz) para repetir sin fin.

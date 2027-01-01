@@ -12,6 +12,7 @@ struct AlmaApp: App {
 
     init() {
         EscaneoModelo.limpiaRestos()   // fotos a medias de un escaneo que se cortó
+        _ = CuerpoPropioModelo.shared   // la figura que se trajo y nadie aceptó se borra al abrir
         // Con un anillo ya conectado antes, se retoma la conexión desde el arranque (también si iOS despierta la app por él).
         if Anillo.hayGuardado { _ = Anillo.shared; _ = AnilloAlma.shared }   // AnilloAlma: lo que Alma sabe del anillo (batería, pasos, ritmo)
         // Llave del anillo (LlaveAnillo.swift): encendida, Alma empieza cerrada y se abre con el anillo cerca o con Face ID.
@@ -69,6 +70,16 @@ extension AlmaApp {
     static func abrirEnlace(_ u: URL, _ navegador: Navegador) {
         if let s = SalaReglas.desdeEnlace(u) { NotificationCenter.default.post(name: .abrirSala, object: nil, userInfo: ["url": s]) }   // la pantalla Sala (SalaVista.swift)
         else if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
+        // Una figura propia (.almafigura) abre en Health y se queda en el teléfono: nunca va al chat, que manda al Hub lo que recibe.
+        else if u.isFileURL, CuerpoPropioReglas.esFigura(u.lastPathComponent) {
+            guard SaludCuenta.puede else {   // Health es solo de Juan: con otra cuenta no se lee, y la copia que iOS dejó se borra
+                if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) }
+                return
+            }
+            NotificationCenter.default.post(name: .manosAlma, object: nil)
+            NotificationCenter.default.post(name: .abrirSalud, object: nil)
+            CuerpoPropioModelo.shared.trae(u)
+        }
         else if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
         else if SpotifyReglas.esRedirect(u) { SpotifyAlma.shared.abrir(u) }
         else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }
@@ -80,6 +91,12 @@ extension AlmaApp {
             // alma://camara?tipo=moments&grabar=1 (Grabar un Moment, Juan 22-dic-2026): además graba sola, como un toque.
             if AccionRapidaReglas.pideGrabar(u) { CamaraEnVivo.tipoAlAbrir = .moments; CamaraEnVivo.grabarAlAbrir = Date() }
             NotificationCenter.default.post(name: .abrirCamara, object: nil)
+        }
+        else if u.host?.lowercased() == "salud-escena" {   // La cámara baja a Health: se prende o se apaga para probarla (Health/EscenaSalud.swift)
+            guard SaludCuenta.puede else { return }
+            UserDefaults.standard.set(!EscenaSalud.prendida, forKey: EscenaSalud.llave)
+            EscenaSalud.shared.corta()
+            navegador.webDelInicio.reload()
         }
         else if u.host?.lowercased() == "clubs" { NotificationCenter.default.post(name: .abrirClubs, object: nil) }   // Clubs (Alma/ClubsEnAlma.swift, Hub Decisión 067)
         else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
