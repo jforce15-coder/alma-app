@@ -123,7 +123,12 @@ revisa(todas.allSatisfy { $0.hombros <= R.Ritmo.hombros + 1e-9 }, "los hombros n
 
 // MARK: - Lo que Juan eligió y la Hoja «Tu foto»
 
-revisa(R.estiloElegido == .vivo, "el estilo de la app es B · Vivo (Juan, banco «Foto viva», 18-dic-2026)")
+revisa(R.estiloElegido == .sutil, "el estilo de la app es A · Sutil (Juan, banco «Foto viva», 1-ene-2027)")
+let elegidas = stride(from: 0.0, to: 30, by: 0.02).map { pose(.habla, R.estiloElegido, t: $0, boca: 1) }
+revisa(elegidas.allSatisfy { $0.boca == 1 } && (elegidas.map(\.parpado).max() ?? 0) > 0.8, "con el elegido, la boca sigue la voz y parpadea")
+revisa(elegidas.allSatisfy { $0.cabeza == 0 && $0.hombros == 0 }, "con el elegido, la cabeza y los hombros nunca se mueven")
+revisa(elegidas.allSatisfy { $0.respira >= 1 && $0.respira <= 1 + R.Ritmo.respiraSutil + 1e-9 } && R.Ritmo.respiraSutil <= 0.004,
+       "con el elegido, la respiración casi no se nota (0,4 % a lo mucho)")
 revisa(R.seMueve(mapa([cara()]), encendida: true), "con «Mi foto habla» encendida, una selfie se mueve")
 revisa(!R.seMueve(mapa([cara()]), encendida: false), "apagada (H8), la foto se queda quieta")
 revisa(!R.seMueve(paisaje, encendida: true), "un paisaje no se mueve aunque esté encendida")

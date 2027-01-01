@@ -163,9 +163,10 @@ enum FotoHablaReglas {
         case sutil, vivo, cuerpo
     }
 
-    /// El estilo de la app: B · Vivo (Juan lo eligió en el banco «Foto viva», 18-dic-2026: boca y parpadeo, más respiración
-    /// y la cabeza que gira un poco). Uno solo para todos: la Hoja «Tu foto» y el círculo de Clubs lo usan, nunca otro.
-    static let estiloElegido: Estilo = .vivo
+    /// El estilo de la app: A · Sutil (Juan lo eligió en el banco «Foto viva», 1-ene-2027; antes, B · Vivo): la boca y el
+    /// parpadeo; la cabeza y los hombros, quietos, y la respiración casi no se nota (0,4 %, la del banco). Uno solo para todos:
+    /// la Hoja «Tu foto» y el círculo de Clubs lo usan, nunca otro.
+    static let estiloElegido: Estilo = .sutil
 
     /// ¿Se mueve la foto? Solo si la persona no apagó «Mi foto habla» (H8, R-08: encendida de fábrica) y la foto tiene algo
     /// que mover. Apagada o en el por defecto, la foto se ve quieta.
@@ -199,7 +200,7 @@ enum FotoHablaReglas {
         static let parpadeoCadaMin = 2.8
         static let parpadeoCadaMax = 5.2
         static let parpadeoDura = 0.16
-        /// Respiración: un ciclo cada 4,2 s; la foto crece a lo mucho 1,2 % desde abajo.
+        /// Respiración: un ciclo cada 4,2 s; la foto crece desde abajo a lo mucho 1,2 % (en Sutil, 0,4 %).
         static let respiraCiclo = 4.2
         static let respiraVivo = 0.012
         static let respiraSutil = 0.004

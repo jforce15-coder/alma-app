@@ -85,7 +85,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     @Published private(set) var histogramaVivo: [Double] = []
     /// Lo que se mide en cada cuadro de Moments (el parpadeo, el histograma y la Guía de la toma), en la cola de los cuadros.
     let medidor = MedidorCuadros()
-    /// La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): lo que dibuja GuiaTomaVista, 4 veces por segundo.
+    /// La Guía de la toma (Juan, 1-ene-2027: eligió A · Línea viva): lo que dibuja GuiaTomaVista, 4 veces por segundo.
     let guiaToma = GuiaTomaVivo()
     /// Los controles profesionales (ControlesPro.swift): lo que está a mano. Vacío, la cámara de siempre.
     let pro = MandosCamara()
@@ -1844,7 +1844,7 @@ struct CamaraEnVivoVista: View {
                                              histograma: camara.tipo == .moments ? camara.histogramaVivo : [])
                         }
                     }
-                    // La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): solo en Moments y sin grabar; se apaga
+                    // La Guía de la toma (Juan, 1-ene-2027: eligió A · Línea viva): solo en Moments y sin grabar; se apaga
                     // en el botón de las Guías. Se redibuja sola con cada lectura (GuiaTomaVivo), no la pantalla entera.
                     .overlay {
                         if guiaTomaPuesta { GuiaTomaVista(vivo: camara.guiaToma, movimiento: camara.guiaToma.movimiento, bajan: bajan, nivel: guias.nivel) }

@@ -1,16 +1,17 @@
 import Foundation
 
-/// **Guía de la toma** (Juan, 18-dic-2026, banco del proyecto «Moments · Guía de la toma»: eligió B · Guía con flecha). En
-/// Moments, sobre la imagen en vivo, Alma mira la luz del cuadro EN EL TELÉFONO (4 veces por segundo, nunca mientras graba) y
+/// **Guía de la toma** (Juan, 1-ene-2027, banco «Guía de la toma»: eligió A · Línea viva; el 18-dic había elegido B · Guía con
+/// flecha). En Moments, sobre la imagen en vivo, Alma mira la luz del cuadro EN EL TELÉFONO (4 veces por segundo, nunca mientras graba) y
 /// busca una de tres composiciones: **simetría** (un eje vertical en espejo: una puerta, un pasillo), **reflejo** (un eje
 /// horizontal en espejo: agua, vidrio) o **capas** (bandas de luz a lo ancho: el horizonte, un primer plano). Dibuja la línea
-/// que encontró, la meta punteada (centro o tercio) y una flecha que dice hacia dónde mover el teléfono; alineada, la línea se
-/// pone ámbar, «LISTA» y un toquecito. Una sola guía a la vez: la más fuerte. No llega al archivo y nada sale del teléfono.
+/// que encontró, la meta punteada (centro o tercio) y una palabra, sin flechas: la línea se aclara al acercarse y, alineada, se
+/// asienta (más gruesa), la palabra lleva su punto ámbar y da un toquecito. Hacia dónde mover solo lo dice VoiceOver. Una sola guía
+/// a la vez: la más fuerte. No llega al archivo y nada sale del teléfono.
 /// **Referencias de composición** (Juan, 18-dic-2026, las del reel que mandó: encuadre dentro de encuadre, primer plano, regla
 /// de tercios, simetría y líneas guía): la misma guía suma **marco** (un rectángulo de luz adentro del cuadro: una puerta, una
 /// ventana) y **líneas guía** (rectas que se juntan en un punto: un pasillo, una calle), también de la luz, y **tercios** y
 /// **primer plano** con las cajas de lo que Alma ya marca (MomentsMarcasReglas: personas, animales, lo que resalta; sin Vision
-/// nuevo). Estas cuatro llevan un PUNTO a una meta (centro o esquina de tercios) con la flecha de siempre.
+/// nuevo). Estas cuatro llevan un PUNTO a una meta (centro o esquina de tercios).
 /// Lógica pura, sin iOS: se prueba sola en Pruebas/GuiaToma (testflight.yml, «Probar la guía de la toma»). La usan
 /// GuiaToma.swift (la vista) y CamaraEnVivo.swift (MedidorCuadros: la rejilla de luz del plano Y que ya se lee).
 enum GuiaTomaReglas {
@@ -19,16 +20,16 @@ enum GuiaTomaReglas {
     enum Tipo: String, CaseIterable, Equatable {
         case simetria, reflejo, capas, marco, lineas, tercios, primerPlano
 
-        /// Cómo se lee en el visor.
+        /// Lo único que se lee en el visor: el nombre de la composición.
         var nombre: String {
             switch self {
-            case .simetria: return "SIMETRÍA"
-            case .reflejo: return "REFLEJO"
-            case .capas: return "CAPAS"
-            case .marco: return "MARCO"
-            case .lineas: return "LÍNEAS"
-            case .tercios: return "TERCIOS"
-            case .primerPlano: return "PRIMER PLANO"
+            case .simetria: return "Simetría"
+            case .reflejo: return "Reflejo"
+            case .capas: return "Capas"
+            case .marco: return "Marco"
+            case .lineas: return "Líneas"
+            case .tercios: return "Tercios"
+            case .primerPlano: return "Primer plano"
             }
         }
 
@@ -69,7 +70,8 @@ enum GuiaTomaReglas {
         var x: Double, y: Double, ancho: Double, alto: Double
     }
 
-    /// Hacia dónde mover el teléfono (o `lista`: ya está).
+    /// Hacia dónde mover el teléfono (o `lista`: ya está). En la Guía de la toma no se dibuja: la oye VoiceOver. La Guía de
+    /// movimiento sí dibuja la suya.
     enum Flecha: Equatable, CaseIterable {
         case izquierda, derecha, arriba, abajo, lista
     }
@@ -576,6 +578,33 @@ enum GuiaTomaReglas {
     static let tolerancia = 0.03
     static let toleranciaSalir = 0.05
 
+    /// Las rayas punteadas de la meta, de orilla a orilla de la pantalla (0…1): `x` de arriba abajo, `y` a lo ancho.
+    struct Rayas: Equatable {
+        var x: [Double] = [], y: [Double] = []
+    }
+
+    /// Las de una línea: su meta.
+    static func rayas(_ t: Tipo, meta m: Double) -> Rayas { t == .simetria ? Rayas(x: [m]) : Rayas(y: [m]) }
+
+    /// Las de un punto: se cruzan en su meta. En tercios, los cuatro (cualquier esquina sirve); en primer plano, el tercio de
+    /// arriba y, solo si los ojos quedan muy a un lado, el tercio de ese lado.
+    static func rayas(_ t: Tipo, _ p: Punto, meta m: Punto) -> Rayas {
+        switch t {
+        case .tercios: return Rayas(x: [1.0 / 3, 2.0 / 3], y: [1.0 / 3, 2.0 / 3])
+        case .primerPlano: return Rayas(x: m.x == p.x ? [] : [m.x], y: [m.y])
+        default: return Rayas(x: [m.x], y: [m.y])
+        }
+    }
+
+    /// Qué tan clara va la línea según lo que le falta para la meta (de la pantalla): de `claridadMin` lejos a 1 al llegar.
+    static let claridadMin = 0.6
+    static let faltaLejos = 0.25
+    static func claridad(falta: Double, lista: Bool) -> Double {
+        if lista { return 1 }
+        let cerca = 1 - (falta - tolerancia) / (faltaLejos - tolerancia)
+        return claridadMin + (1 - claridadMin) * max(0, min(1, cerca))
+    }
+
     /// La flecha apunta hacia donde está la línea respecto de la meta: ahí hay que mover el teléfono. Mover a la izquierda
     /// corre la imagen a la derecha (el eje viene al centro); inclinar hacia abajo sube la línea.
     static func flecha(_ t: Tipo, ejePantalla e: Double, meta m: Double, estaba: Flecha? = nil) -> Flecha {
@@ -603,19 +632,16 @@ enum GuiaTomaReglas {
         return p.y > m.y ? .abajo : .arriba
     }
 
-    /// Lo que dice el visor (≤ `maxLetras`, con la flecha al lado): «SIMETRÍA · A LA IZQUIERDA», «CAPAS · LISTA».
-    static func etiqueta(_ t: Tipo, _ f: Flecha) -> String { t.nombre + " · " + accion(f, corta: true).uppercased() }
-
     /// Para VoiceOver: «Guía de la toma: simetría, gira a la izquierda».
     static func voz(_ t: Tipo, _ f: Flecha) -> String { "Guía de la toma: " + t.dicho + ", " + accion(f) }
 
-    /// «PRIMER PLANO · A LA IZQUIERDA» = 29; la vista achica hasta 0,8 si hace falta.
+    /// Lo que cabe en la letra de las guías del visor (la usa la Guía de movimiento); la vista achica hasta 0,8 si hace falta.
     static let maxLetras = 30
 
-    private static func accion(_ f: Flecha, corta: Bool = false) -> String {
+    private static func accion(_ f: Flecha) -> String {
         switch f {
-        case .izquierda: return corta ? "a la izquierda" : "gira a la izquierda"
-        case .derecha: return corta ? "a la derecha" : "gira a la derecha"
+        case .izquierda: return "gira a la izquierda"
+        case .derecha: return "gira a la derecha"
         case .arriba: return "inclina arriba"
         case .abajo: return "inclina abajo"
         case .lista: return "lista"

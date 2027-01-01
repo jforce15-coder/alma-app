@@ -1,6 +1,6 @@
-// Pruebas de la Guía de la toma (Alma/GuiaTomaReglas.swift; Juan, 18-dic-2026: eligió B · Guía con flecha): lo que Alma
+// Pruebas de la Guía de la toma (Alma/GuiaTomaReglas.swift; Juan, 1-ene-2027: eligió A · Línea viva): lo que Alma
 // encuentra (simetría, reflejo, capas y, de las referencias de composición, marco, líneas guía, tercios y primer plano), la
-// meta, la flecha, el giro de la rejilla, lo visible, la calma y lo que se guarda.
+// meta y sus rayas, la claridad, la dirección (VoiceOver), el giro de la rejilla, lo visible, la calma y lo que se guarda.
 //   swiftc -O Alma/GuiaTomaReglas.swift Moments/MomentsConsejoReglas.swift Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Moments/GuiasCamaraReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma && /tmp/toma
 // Las corre el robot en cada PR (testflight.yml, «Probar la guía de la toma»).
 import Foundation
@@ -190,11 +190,39 @@ revisa(gv.toma && gv.cuadricula == .cine && !gv.nivel && gv.histograma, "Guías 
 var ga = GuiasCamaraReglas.Guias(); ga.toma = false
 revisa(!GuiasCamaraReglas.leer(GuiasCamaraReglas.guardar(ga)).toma, "apagada se guarda apagada")
 
-// 12) Lo que dice el visor cabe.
-for t in T.Tipo.allCases { for fl in T.Flecha.allCases {
-    let et = T.etiqueta(t, fl)
-    revisa(et.count <= T.maxLetras && et == et.uppercased(), "«\(et)» cabe (\(et.count) ≤ \(T.maxLetras))")
-} }
+// 12) A · Línea viva: en el visor solo el nombre de la composición, sin la acción ni «lista» (eso lo oye VoiceOver).
+for t in T.Tipo.allCases {
+    let et = t.nombre
+    let soloNombre: Bool = !et.contains("·") && et.lowercased() == String(et.prefix(1)).lowercased() + String(et.dropFirst())
+    let cabe: Bool = !et.isEmpty && et.count <= 12 && et != et.lowercased()
+    revisa(soloNombre && cabe, "«\(et)» es solo el nombre y cabe (\(et.count) ≤ 12)")
+    for fl in T.Flecha.allCases {
+        let v = T.voz(t, fl), hace: [T.Flecha: String] = [.izquierda: "gira a la izquierda", .derecha: "gira a la derecha", .arriba: "inclina arriba", .abajo: "inclina abajo", .lista: "lista"]
+        revisa(v == "Guía de la toma: \(t.dicho), \(hace[fl] ?? "?")", "VoiceOver sí dice hacia dónde: «\(v)»")
+    }
+}
+revisa(Set(T.Tipo.allCases.map(\.nombre)).count == T.Tipo.allCases.count, "cada composición tiene su palabra")
+// Las rayas de la meta: dicen a dónde llevar la línea, sin flecha.
+revisa(T.rayas(.simetria, meta: 0.5) == T.Rayas(x: [0.5]) && T.rayas(.reflejo, meta: 0.5) == T.Rayas(y: [0.5]) && T.rayas(.capas, meta: 1.0 / 3) == T.Rayas(y: [1.0 / 3]),
+       "simetría: la raya del centro de arriba abajo; reflejo y capas, a lo ancho")
+let pr = T.Punto(x: 0.2, y: 0.4)
+revisa(T.rayas(.marco, pr, meta: T.metaPunto(.marco, pr)) == T.Rayas(x: [0.5], y: [0.5]), "marco: se cruzan en el centro")
+for p in [T.Punto(x: 0.1, y: 0.9), T.Punto(x: 0.48, y: 0.52), T.Punto(x: 0.9, y: 0.2)] {
+    for t in [T.Tipo.marco, .lineas, .tercios, .primerPlano] {
+        let m = T.metaPunto(t, p), ra = T.rayas(t, p, meta: m)
+        let enX: Bool = ra.x.contains(m.x) || (t == .primerPlano && m.x == p.x)
+        revisa(ra.y.contains(m.y) && enX, "\(t.nombre): las rayas pasan por la meta")
+    }
+}
+revisa(T.rayas(.tercios, pr, meta: T.metaPunto(.tercios, pr)) == T.Rayas(x: [1.0 / 3, 2.0 / 3], y: [1.0 / 3, 2.0 / 3]), "tercios: las cuatro")
+revisa(T.rayas(.primerPlano, T.Punto(x: 0.5, y: 0.5), meta: T.metaPunto(.primerPlano, T.Punto(x: 0.5, y: 0.5))) == T.Rayas(y: [1.0 / 3]), "primer plano al centro: solo el tercio de arriba")
+// La línea se aclara al acercarse y nunca se pierde.
+let claras = stride(from: 0.0, through: 1, by: 0.01).map { T.claridad(falta: $0, lista: false) }
+let baja: Bool = zip(claras, claras.dropFirst()).allSatisfy { $0.0 >= $0.1 }
+revisa(baja && claras.allSatisfy { $0 >= T.claridadMin && $0 <= 1 }, "más cerca, más clara; siempre entre \(T.claridadMin) y 1")
+let lejana0 = T.claridad(falta: 0.5, lista: false), media0 = T.claridad(falta: 0.14, lista: false)
+revisa(T.claridadMin >= 0.6 && lejana0 == T.claridadMin && media0 < 0.9 && T.claridad(falta: 0.04, lista: true) == 1,
+       "lejos se lee igual; lista, clara del todo")
 revisa(T.voz(.simetria, .izquierda) == "Guía de la toma: simetría, gira a la izquierda", "VoiceOver lo dice simple")
 
 // 13) Referencias de composición: marco (encuadre dentro de encuadre). De pie (24 × 32): una puerta clara en una pared
