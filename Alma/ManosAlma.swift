@@ -343,8 +343,6 @@ final class ManosAlma {
   var DE_BILLETERA = /\b(?:wallets?|billeteras?|monederos?|metamask|frases?|phrases?)\b/;
   var ENVIARON = /\b(?:enviamos|enviado|enviaron|se envio|te envio|mandamos|mandado|te llego|recibiste|recibido|sent|texted|emailed|received)\b.{0,80}\b(?:codigos?|codes?|digitos?|digits?|pin)\b|\b(?:codigos?|codes?|digitos?|digits?|pin)\b.{0,80}\b(?:enviamos|enviado|enviaron|se envio|te envio|mandamos|mandado|te llego|recibiste|recibido|sent|texted|emailed|received)\b/;
   var PIDE_CODIGO = /\b(?:ingresa|ingrese|introduce|introduzca|escribe|escriba|pon|digita|teclea|enter|type|input)\b.{0,30}\b(?:codigos?|codes?)\b/;
-  /* El «código de confirmación» de una reserva o un vuelo es su número, si al lado no dice que lo enviaron ni que es para entrar. */
-  var CONFIRMA_COD = /\b(?:confirmation codes?|codigos? de confirmacion)\b/g, VIAJE = /\b(?:vuelos?|flights?|reserva|reservas|reservacion|reservations?|bookings?|itinerari[oe]s?|itinerary|pnr|airline|aerolinea|boarding|hotel)\b/, PARA_ENTRAR = /\b(?:log ?in|sign ?in|inici\w* sesion|verif\w*|sms)\b/;
   /* Los textos alrededor de un campo, del más cercano al más amplio (hasta 900 letras), sin los códigos que son de otra cosa. */
   function alrededor(e) {
     var v = [], otra = new RegExp('(?:\\b(?:codigos?|codes?) (?:del? )?)?' + CODIGO_DE_OTRA.source + '(?: codes?\\b)?', 'g');
@@ -356,7 +354,8 @@ final class ManosAlma {
     for (var x = e.parentElement, i = 0; x && i < 3 && x.querySelectorAll(CAMPOS).length === 1; x = x.parentElement, i++) { var t = voces(x.innerText || ''); if (t) return t; }
     return '';
   }
-  function deRenglon(e) { return (e.tagName === 'INPUT' && !/^(submit|button|image|reset|checkbox|radio|file|email|range|color|date)$/.test((e.type || '').toLowerCase())) || (e.tagName !== 'TEXTAREA' && e.isContentEditable); }
+  /* Solo un <input>: el cuadro donde se escribe en un chat no es una caja de código. */
+  function deRenglon(e) { return e.tagName === 'INPUT' && !/^(submit|button|image|reset|checkbox|radio|file|email|range|color|date)$/.test((e.type || '').toLowerCase()); }
   function pistaCorta(e) { return voces([e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ')); }
   function numerado(e, v) { return SIN_NOMBRE.test(v) && (/\d/.test(v) || /^(?:palabra |word )?\d{1,2}$/.test(deAlLado(e))); }
   var cajas = null;   /* lo que dice la página entera, una vez por orden */
@@ -369,10 +368,7 @@ final class ManosAlma {
     return cajas.n >= 12 || (cajas.frase && numerado(e, v));
   }
   function deUnaVez(e, v) {
-    if (DE_UNA_VEZ.test(v)) {
-      var u = v.replace(CONFIRMA_COD, ' '); if (u === v || DE_UNA_VEZ.test(u)) return true;
-      var a = alrededor(e); return a.some(function (t) { return ENVIARON.test(t) || PARA_ENTRAR.test(t); }) || !(VIAJE.test(v) || a.some(function (t) { return VIAJE.test(t); }));
-    }
+    if (DE_UNA_VEZ.test(v)) return true;
     if (deRenglon(e) && SIN_NOMBRE.test(v)) {
       if (deFrase(e, v)) return true;
       var l = deAlLado(e);
