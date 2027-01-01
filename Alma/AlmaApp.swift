@@ -71,6 +71,10 @@ extension AlmaApp {
         else if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
         // Una figura propia (.almafigura) abre en Health y se queda en el teléfono: nunca va al chat, que manda al Hub lo que recibe.
         else if u.isFileURL, CuerpoPropioReglas.esFigura(u.lastPathComponent) {
+            guard SaludCuenta.puede else {   // Health es solo de Juan: con otra cuenta no se lee, y la copia que iOS dejó se borra
+                if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) }
+                return
+            }
             NotificationCenter.default.post(name: .manosAlma, object: nil)
             NotificationCenter.default.post(name: .abrirSalud, object: nil)
             CuerpoPropioModelo.shared.trae(u)
@@ -88,7 +92,8 @@ extension AlmaApp {
             NotificationCenter.default.post(name: .abrirCamara, object: nil)
         }
         else if u.host?.lowercased() == "salud-escena" {   // La cámara baja a Health: se prende o se apaga para probarla (Health/EscenaSalud.swift)
-            UserDefaults.standard.set(!EscenaSalud.encendida, forKey: EscenaSalud.llave)
+            guard SaludCuenta.puede else { return }
+            UserDefaults.standard.set(!EscenaSalud.prendida, forKey: EscenaSalud.llave)
             EscenaSalud.shared.corta()
             navegador.webDelInicio.reload()
         }
