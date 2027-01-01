@@ -13,6 +13,7 @@ enum SaludCuenta {
             if antes != nil {
                 NotificationCenter.default.post(name: .cerrarSalud, object: nil)
                 EscenaSalud.shared.corta()
+                CuerpoPropioModelo.shared.descarta(); CuerpoPropioModelo.shared.suelta()   // una figura recién traída no queda para la otra cuenta
             }
             VozNativa.shared.avisaEstado()
         }
