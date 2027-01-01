@@ -370,7 +370,7 @@ struct CamaraSeguimientoVista: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("Alma te sigue").font(.custom("Cormorant Garamond", size: 28).italic()).padding(.top, 22)
+            Text("Alma te sigue").font(Tema.titular(28)).padding(.top, 22)
             ZStack {
                 RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black)
                 if camara.activa {
@@ -390,7 +390,7 @@ struct CamaraSeguimientoVista: View {
                     VStack(spacing: 8) {
                         Image(systemName: "camera.slash").font(.system(size: 28))
                         Text(motor.porQueNo.map { "Cámara apagada: " + $0 + "." } ?? "Cámara apagada.")
-                            .font(.custom("Montserrat", size: 13)).multilineTextAlignment(.center).padding(.horizontal, 24)
+                            .font(.custom(TemaReglas.letraTexto, size: 13)).multilineTextAlignment(.center).padding(.horizontal, 24)
                     }
                     .foregroundStyle(.white.opacity(0.8))
                 }
@@ -399,9 +399,9 @@ struct CamaraSeguimientoVista: View {
             .frame(maxHeight: 460)
             .padding(.horizontal, 20)
             Toggle("Seguirme", isOn: Binding(get: { motor.seguirme }, set: { motor.ponerSeguirme($0) }))
-                .font(.custom("Montserrat", size: 15)).tint(Color.almaCoral).padding(.horizontal, 28)
+                .font(.custom(TemaReglas.letraTexto, size: 15)).tint(Color.almaCoral).padding(.horizontal, 28)
             Text("Solo ve dónde estás, aquí en tu teléfono: no graba, no guarda fotos y no envía imágenes.")
-                .font(.custom("Montserrat", size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 28)
+                .font(.custom(TemaReglas.letraTexto, size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 28)
             Spacer(minLength: 10)
         }
     }

@@ -80,7 +80,7 @@ struct SesionesVista: View {
                 // «Parar» siempre a la vista mientras Los 4 trabajan (Find by ALMA; Los4ToqueReglas.puedeParar).
                 if Los4ToqueReglas.puedeParar(agentes.vista) {
                     Button { paro = nil; parar = true } label: {
-                        Text("PARAR").font(Los4Estilo.letra(11, .semibold)).kerning(1.6).foregroundStyle(.white)
+                        Text("PARAR").font(Tema.rotulo(11)).kerning(1.6).foregroundStyle(.white)
                             .padding(.horizontal, 16).frame(height: 40).background(Capsule().fill(Color.white.opacity(0.18)))
                             .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
                     }
@@ -98,7 +98,7 @@ struct SesionesVista: View {
             Text("Los 4").font(Los4Estilo.titulo(esPad ? 46 : 40)).foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
             Text((paro ?? SesionesReglas.textoConexion(agentes.conexion, trabajando: agentes.vista["trabajando"] as? String ?? "", error: agentes.errorHub)).uppercased())
-                .font(Los4Estilo.letra(10, .semibold)).kerning(1.8).foregroundStyle(Color.white.opacity(0.8))
+                .font(Tema.rotulo(10)).kerning(1.8).foregroundStyle(Color.white.opacity(0.8))
                 .multilineTextAlignment(.center).lineLimit(2)
         }
         .padding(.top, 6).padding(.bottom, 4)
@@ -178,7 +178,7 @@ struct SesionesVista: View {
             FilaAhoraVista(fila: ahora, rol: rol, color: color(rol), letra: letra + 1)
                 .accessibilitySortPriority(2)   // la fila Ahora se lee primero
             VStack(alignment: .leading, spacing: 0) {
-                Text(SesionesReglas.tituloHistoria.uppercased()).font(Los4Estilo.letra(10, .semibold)).kerning(1.6)
+                Text(SesionesReglas.tituloHistoria.uppercased()).font(Tema.rotulo(10)).kerning(1.6)
                     .foregroundStyle(Los4Estilo.suave).padding(.bottom, 3)
                     .accessibilityAddTraits(.isHeader)
                 if filas.isEmpty {
@@ -425,7 +425,7 @@ struct SesionesVista: View {
         }
     }
     private func etiqueta(_ t: String) -> some View {
-        Text(t.uppercased()).font(Los4Estilo.letra(10, .semibold)).kerning(1.6).foregroundStyle(Los4Estilo.suave).accessibilityAddTraits(.isHeader)
+        Text(t.uppercased()).font(Tema.rotulo(10)).kerning(1.6).foregroundStyle(Los4Estilo.suave).accessibilityAddTraits(.isHeader)
     }
     private func parteCoordinador(_ p: P.Parte) -> some View {
         let r = SesionesReglas.Rol(rawValue: p.rol) ?? .buscador

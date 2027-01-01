@@ -398,7 +398,7 @@ struct EstabilizadorVista: View {
     private let dos = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
     @ViewBuilder private var conectado: some View {
-        Fila(d.nombre, estado) { Text("\(d.cuantos)").font(Tipo.serif(24, .medium)).accessibilityLabel("\(d.cuantos) paquetes") }
+        Fila(d.nombre, estado) { Text("\(d.cuantos)").font(Tipo.numero(24)).accessibilityLabel("\(d.cuantos) paquetes") }
         if !d.bateria.isEmpty { Fila("Batería", nil) { Text(d.bateria).font(Tipo.sans(13.5, .medium)) } }
         if !d.actitud.isEmpty { Fila("Actitud (probable)", d.actitud) { EmptyView() } }
         if !d.textoVeredicto.isEmpty { aviso(d.textoVeredicto, fuerte: d.veredicto != .listo) }

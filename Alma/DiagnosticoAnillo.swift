@@ -319,7 +319,7 @@ struct DiagnosticoAnilloVista: View {
     }
 
     @ViewBuilder private var conectado: some View {
-        Fila(d.nombre, estado) { Text("\(d.cuantos)").font(Tipo.serif(24, .medium)).accessibilityLabel("\(d.cuantos) datos") }
+        Fila(d.nombre, estado) { Text("\(d.cuantos)").font(Tipo.numero(24)).accessibilityLabel("\(d.cuantos) datos") }
         if !d.textoVeredicto.isEmpty { aviso(d.textoVeredicto, fuerte: d.veredicto == .soloHID) }
         Etiqueta("Haz esto").padding(.top, 8)
         Text("Toca el anillo una vez, espera, dos veces, espera, mantén presionado. Después de cada gesto, márcalo aquí.")

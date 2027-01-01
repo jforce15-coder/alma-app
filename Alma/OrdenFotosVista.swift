@@ -271,7 +271,7 @@ struct FotosOrdenVista: View {
     var body: some View {
         VStack(spacing: 0) {
             Text("ALMA PROPONE · TÚ GUÍAS CON TU VOZ")
-                .font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.8))
+                .font(Tema.rotulo(10)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.8))
                 .padding(.top, 4).padding(.bottom, 2)
             if conTarjetas {
                 EscenaOrdenarVista(revisar: revisar, nocturna: true, rocaEn: rocaEn, compacta: true)
@@ -339,7 +339,7 @@ struct FotosOrdenVista: View {
         let todas = C.visibles(g.estado)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("TUS CATEGORÍAS").font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.86))
+                Text("TUS CATEGORÍAS").font(Tema.rotulo(10)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.86))
                 Spacer()
                 Button(carpetas ? "Ver tarjetas" : "Recorrer carpetas") { withAnimation(.easeInOut(duration: 0.3)) { carpetas.toggle() } }
                     .font(Tipo.sans(12, .semibold)).foregroundStyle(Self.claro)
@@ -466,7 +466,7 @@ struct FotosOrdenVista: View {
     /// Poner al día y Quitar los álbumes de Alma (deshacer, con su pregunta y la de iOS).
     private var enFotos: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("EN TU APP FOTOS").font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.7))
+            Text("EN TU APP FOTOS").font(Tema.rotulo(10)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.7))
             Text(f.hayAlbumes ? "Tus álbumes están en Fotos" : C.textoCrear(g.estado)).font(Tipo.sans(15, .semibold))
             Text(f.hayAlbumes
                  ? "Fotos › Álbumes › «\(OrdenarReglas.carpetaCategorias)». Lo que cambies aquí se pasa solo a tus álbumes."
@@ -519,7 +519,7 @@ struct FotosOrdenVista: View {
 
     private func tarjetaSecundaria(arriba: String, titulo: String, texto: String, boton: String, accion: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(arriba).font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.7))
+            Text(arriba).font(Tema.rotulo(10)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.7))
             Text(titulo).font(Tipo.sans(15, .semibold)).foregroundStyle(Self.claro)
             Text(texto).font(Tipo.sans(12.5)).foregroundStyle(Self.claro.opacity(0.78)).fixedSize(horizontal: false, vertical: true)
             Button(boton, action: accion).font(Tipo.sans(13, .semibold)).foregroundStyle(Self.claro)
@@ -565,7 +565,7 @@ struct TarjetaOrden: View {
                 }
             }
             Spacer(minLength: 8)
-            Text(C.chip(t).uppercased()).font(Tipo.sans(9.5, .semibold)).tracking(1.1)
+            Text(C.chip(t).uppercased()).font(Tema.rotulo(9.5)).tracking(1.1)
                 .padding(.horizontal, 8).padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(t.tuya ? Color(hex: 0xF7E3D4) : Color(hex: 0xEFEAE4)))
                 .foregroundStyle(t.tuya ? Color(hex: 0x9A4A22) : Color(hex: 0x55524F))
@@ -597,7 +597,7 @@ struct CarpetaOrden: View {
                 Text(C.textoRama(r)).font(Tipo.sans(11.5, .medium)).foregroundStyle(FotosOrdenVista.gris).lineLimit(1)
             }
             Spacer(minLength: 6)
-            Text((r.tuya ? "Tuya" : "Propuesta").uppercased()).font(Tipo.sans(9, .semibold)).tracking(1)
+            Text((r.tuya ? "Tuya" : "Propuesta").uppercased()).font(Tema.rotulo(9)).tracking(1)
                 .padding(.horizontal, 7).padding(.vertical, 4)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(r.tuya ? Color(hex: 0xF7E3D4) : Color(hex: 0xEFEAE4)))
                 .foregroundStyle(r.tuya ? Color(hex: 0x9A4A22) : Color(hex: 0x55524F))
@@ -679,7 +679,7 @@ struct CarpetaAdentroVista: View {
                             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.16)))
                     }
                     if !subs.isEmpty {
-                        Text("CARPETAS").font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(claro.opacity(0.8))
+                        Text("CARPETAS").font(Tema.rotulo(10)).tracking(1.6).foregroundStyle(claro.opacity(0.8))
                         ForEach(subs) { r in
                             Button { entrar = r.id } label: { CarpetaOrden(r: r, color: TarjetaOrden.color(C.raiz(r.id, e))) }
                                 .buttonStyle(.plain)
@@ -687,7 +687,7 @@ struct CarpetaAdentroVista: View {
                         }
                     }
                     if !ps.isEmpty {
-                        Text("FOTOS · \(C.miles(ps.count)) · TOCA PARA ELEGIR").font(Tipo.sans(10, .semibold)).tracking(1.4)
+                        Text("FOTOS · \(C.miles(ps.count)) · TOCA PARA ELEGIR").font(Tema.rotulo(10)).tracking(1.4)
                             .foregroundStyle(claro.opacity(0.8)).padding(.top, subs.isEmpty ? 0 : 6)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 78, maximum: 110), spacing: 6)], spacing: 6) {
                             ForEach(Array(ps.prefix(cuantas))) { p in celda(p) }

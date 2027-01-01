@@ -246,7 +246,7 @@ enum CamaraReglas {
         }
         var detalle: String {
             switch self {
-            case .postal: return "grande + cursiva"
+            case .postal: return "grande + ligera"
             case .cartel: return "palabra enorme"
             case .diario: return "una línea"
             case .fecha: return "sello de rollo"

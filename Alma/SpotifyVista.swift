@@ -29,7 +29,7 @@ struct SpotifyVista: View {
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Spotify")
-                            Text("en la app").italic()
+                            Text("en la app")
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
                         Text("Alma se conecta a Spotify en este iPhone: sabe si suena, la pausa o la sigue, y si ella la pausó, la retoma cuando termina de hablar. Si Spotify se durmió y el Hub ya no lo ve, la retoma desde aquí.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)

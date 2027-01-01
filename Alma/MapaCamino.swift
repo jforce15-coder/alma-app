@@ -318,19 +318,19 @@ struct MapaCaminoVista: View {
                     .frame(width: grande ? 56 : 48, height: grande ? 56 : 48)
                     .background(guia.llego ? GuiaColor.coral : GuiaColor.azul, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.titulo).font(.custom("Montserrat", size: grande ? 26 : 22).weight(.bold)).foregroundStyle(GuiaColor.tinta)
+                    Text(t.titulo).font(.custom(TemaReglas.letraTexto, size: grande ? 26 : 22).weight(.bold)).foregroundStyle(GuiaColor.tinta)
                         .monospacedDigit().contentTransition(.numericText())
-                    Text(t.frase).font(.custom("Montserrat", size: grande ? 18 : 14).weight(.medium)).foregroundStyle(GuiaColor.tinta2)
+                    Text(t.frase).font(.custom(TemaReglas.letraTexto, size: grande ? 18 : 14).weight(.medium)).foregroundStyle(GuiaColor.tinta2)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     if !t.luego.isEmpty {
-                        Text(t.luego).font(.custom("Montserrat", size: 13).weight(.medium)).foregroundStyle(GuiaColor.tinta3).lineLimit(1).padding(.top, 2)
+                        Text(t.luego).font(.custom(TemaReglas.letraTexto, size: 13).weight(.medium)).foregroundStyle(GuiaColor.tinta3).lineLimit(1).padding(.top, 2)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16).padding(.vertical, grande ? 16 : 12)
             if !guia.aviso.isEmpty {
-                Text(guia.aviso).font(.custom("Montserrat", size: 12).weight(.semibold)).foregroundStyle(.white)
+                Text(guia.aviso).font(.custom(TemaReglas.letraTexto, size: 12).weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 5)
                     .background(GuiaColor.coral, in: Capsule())
                     .padding(.leading, 16).padding(.bottom, 10)
@@ -355,7 +355,7 @@ struct MapaCaminoVista: View {
                 Button(action: mostrarRuta) {
                     HStack(spacing: 6) {
                         Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").font(.system(size: 15, weight: .medium)).foregroundStyle(GuiaColor.azul)
-                        Text("Ver ruta").font(.custom("Montserrat", size: 13).weight(.semibold)).foregroundStyle(GuiaColor.tinta2)
+                        Text("Ver ruta").font(.custom(TemaReglas.letraTexto, size: 13).weight(.semibold)).foregroundStyle(GuiaColor.tinta2)
                     }
                     .padding(.leading, 10).padding(.trailing, 13).frame(height: 40)
                     .background(GuiaColor.tarjeta, in: Capsule())
@@ -375,7 +375,7 @@ struct MapaCaminoVista: View {
     private var llegadaVista: some View {
         HStack(spacing: 14) {
             if guia.llego {
-                Text("Llegaste a " + guia.destino).font(.custom("Montserrat", size: 16).weight(.bold)).foregroundStyle(GuiaColor.tinta).lineLimit(2)
+                Text("Llegaste a " + guia.destino).font(.custom(TemaReglas.letraTexto, size: 16).weight(.bold)).foregroundStyle(GuiaColor.tinta).lineLimit(2)
             } else {
                 HStack(spacing: 18) {
                     dato(guia.llegada, "llegada")
@@ -385,7 +385,7 @@ struct MapaCaminoVista: View {
             }
             Spacer(minLength: 0)
             Button { guia.terminar() } label: {
-                Text("Terminar").font(.custom("Montserrat", size: 16).weight(.bold)).foregroundStyle(.white)
+                Text("Terminar").font(.custom(TemaReglas.letraTexto, size: 16).weight(.bold)).foregroundStyle(.white)
                     .padding(.horizontal, 20).padding(.vertical, 13)
                     .background(GuiaColor.coral, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
@@ -398,8 +398,8 @@ struct MapaCaminoVista: View {
 
     private func dato(_ grande: String, _ chico: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(grande).font(.custom("Montserrat", size: 19).weight(.bold)).foregroundStyle(GuiaColor.tinta).monospacedDigit().lineLimit(1)
-            Text(chico).font(.custom("Montserrat", size: 11).weight(.medium)).foregroundStyle(GuiaColor.tinta3).lineLimit(1)
+            Text(grande).font(.custom(TemaReglas.letraTexto, size: 19).weight(.bold)).foregroundStyle(GuiaColor.tinta).monospacedDigit().lineLimit(1)
+            Text(chico).font(.custom(TemaReglas.letraTexto, size: 11).weight(.medium)).foregroundStyle(GuiaColor.tinta3).lineLimit(1)
         }
     }
 }
@@ -429,7 +429,7 @@ private struct BrujulaGuia: View {
             HStack(spacing: 6) {
                 Image(systemName: siguiendo ? "safari" : "location.north.line.fill").font(.system(size: 17, weight: .medium)).foregroundStyle(GuiaColor.azul)
                 Text(siguiendo ? (rumbo.hay ? "\(rumbo.grados)°" : "Norte") : "Centrar")
-                    .font(.custom("Montserrat", size: 13).weight(.semibold)).foregroundStyle(GuiaColor.tinta2).monospacedDigit()
+                    .font(.custom(TemaReglas.letraTexto, size: 13).weight(.semibold)).foregroundStyle(GuiaColor.tinta2).monospacedDigit()
             }
             .padding(.leading, 10).padding(.trailing, 13).frame(height: 40)
             .background(GuiaColor.tarjeta, in: Capsule())

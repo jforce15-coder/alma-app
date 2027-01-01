@@ -420,7 +420,7 @@ struct ProgresoVista: View {
                 }
             } header: {
                 HStack {
-                    Text(P.seccion(s.grupo).uppercased()).font(Tema.letra(TemaReglas.etiqueta, .negrita)).tracking(1.2).foregroundStyle(s.grupo == "cola" ? t.suave : s.grupo == "trabajando" ? t.principal : color(s.grupo, t))
+                    Text(P.seccion(s.grupo).uppercased()).font(Tema.rotulo()).tracking(1.2).foregroundStyle(s.grupo == "cola" ? t.suave : s.grupo == "trabajando" ? t.principal : color(s.grupo, t))
                     Spacer()
                     Text(s.grupo == "trabajando" ? "\(l.usados) de \(l.lugares) lugares" : "\(s.pedidos.count)")
                         .font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
@@ -681,7 +681,7 @@ private struct ProgresoDetalle: View {
             // el grupo que contestaste.
             let ya = ProgresoReglas.elegidas(p.elegidas, proyecto: a.proyectoId).merging(marcadas) { _, local in local }
             ForEach(a.grupos, id: \.grupo) { g in
-                if a.grupos.count > 1 && !g.titulo.isEmpty { Text(g.titulo.uppercased()).font(Tema.letra(TemaReglas.etiqueta, .negrita)).foregroundStyle(t.suave) }
+                if a.grupos.count > 1 && !g.titulo.isEmpty { Text(g.titulo.uppercased()).font(Tema.rotulo()).foregroundStyle(t.suave) }
                 ForEach(g.opciones, id: \.k) { o in
                     opcion(letra: o.k, texto: o.t, si: ya[g.grupo] == o.k, lila: lila, t: t, apagada: ya[g.grupo] != nil) {
                         guard ya[g.grupo] == nil, let e = ProgresoReglas.elegida(a, opcion: o.k, grupo: g.grupo, cid: UUID().uuidString,

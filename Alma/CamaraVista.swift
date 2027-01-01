@@ -4,7 +4,7 @@ import SwiftUI
 
 /// La Cámara de Alma, rebanada 1: «del carrete al video» (Juan, 13-dic-2026; lógica en CamaraReglas.swift). Se abre con
 /// alma://camara (AlmaApp.swift) a pantalla completa. La cara es la del Estudio de música del Hub: negro mate, controles
-/// gruesos, Cormorant Garamond y Montserrat, aire de cámara clásica de diales y pocos botones (banco «Cámara de Alma», que Juan
+/// gruesos, Montserrat (la letra del logo), aire de cámara clásica de diales y pocos botones (banco «Cámara de Alma», que Juan
 /// ya vio: la tira del rollo y cerrar el rollo con música «Sin sonido» de fábrica).
 ///   · Al abrir (Juan, 14-dic-2026: «Al seleccionar el ícono de la cámara nos vamos directo a ver la cámara»): la cámara en vivo
 ///     al instante, con un rollo nuevo hecho en silencio (sin pantalla previa). El chip de arriba de la cámara («Rollo nuevo ▾»)
@@ -225,8 +225,8 @@ enum EstiloCamara {
     static let rojo = Color(red: 0xFF / 255, green: 0x4D / 255, blue: 0x3D / 255)
     static let raya = Color.white.opacity(0.1)
 
-    static func serif(_ t: CGFloat) -> Font { .custom("Cormorant Garamond", size: t) }
-    static func texto(_ t: CGFloat, _ w: Font.Weight = .medium) -> Font { .custom("Montserrat", size: t).weight(w) }
+    static func serif(_ t: CGFloat) -> Font { Tema.titular(t) }
+    static func texto(_ t: CGFloat, _ w: Font.Weight = .medium) -> Font { .custom(TemaReglas.letraTexto, size: t).weight(w) }
     static func mono(_ t: CGFloat) -> Font { .system(size: t, weight: .semibold, design: .monospaced) }
 }
 
