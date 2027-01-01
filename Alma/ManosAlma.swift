@@ -326,6 +326,22 @@ final class ManosAlma {
   /* Ver un pedido, una factura o un recibo solo lee (Juan, 7-dic-2026: PedidosYa «order-details» salía con ⚠ y Alma no tocaba los pedidos). */
   var LEER_URL = /(order-?details?|orders?-?history|my-?orders|mis-?pedidos|\/orders?\/?(\?|#|$)|\/orders?\/\d+\/?(\?|#|$)|invoice|factura|receipt|recibo)/i;
   var SENSIBLE = /(card|tarjeta|cvv|cvc|csc|cc-?num|cc-?exp|security.?code|c[oó]digo de seguridad|contraseña|password|passwd|\bclave\b|\bpin\b|iban|routing|one.?time|\botp\b|2fa|verification.?code|c[oó]digo de verificaci[oó]n|passcode)/i;
+  /* Un código que llega o que recupera, y las palabras de una billetera (las del pedido del Hub: PIDE_CODIGO_ en pideclaro.js). Sobre voces(). */
+  var DE_UNA_VEZ = new RegExp('\\b(?:' + [
+    'otc|otp\\w*|totp|2fa|mfa|two ?(?:factor|step)|2 ?step|(?:dos|doble|segundo) (?:factor|factores|pasos)|autenticador|authenticator|one ?time|(?:un )?solo uso|uso unico|single use',
+    'codigos? (?:(?:de|del|por|para|en|el|la|tu|su|un|que|te|se|me) ){0,3}(?:verific\\w*|segur\\w*|acces\\w*|confirm\\w*|autentic\\w*|recuper\\w*|respaldo|entra\\w*|ingres\\w*|inici\\w*|unico|temporal|whatsapp|correo|email|telefono|celular|dispositivo|lleg\\w*|envi\\w*|mand\\w*|recib\\w*|[4-9]|cuatro|seis|ocho)',
+    '(?:verification|verify|security|log ?in|sign ?in|access|authentication|auth|confirmation|recovery|backup|reset|temporary|device|text(?:ed)?|emailed|sms) (?:codes?|pins?)|(?:recovery|backup|reset) keys?|(?:llaves?|claves?) de (?:recuperacion|respaldo)|magic link|enlace magico',
+    '(?:[4-9]|cuatro|seis|ocho|four|six|eight) (?:digitos?|cifras?|numeros|digits?)',
+    '(?:seed|recovery|secret|backup|mnemonic|wallet) (?:phrases?|words?)|mnemonics?|mnemonic[oa]s?|passphrases?|semillas?|seeds?|frases? (?:de |tu )?(?:semilla|secreta|recuperacion|respaldo|seguridad|billetera)|palabras? (?:de )?(?:recuperacion|secretas?|respaldo|semilla|seguridad)|(?:12|24|doce|veinticuatro|twelve) (?:palabras|words)'
+  ].join('|') + ')\\b');
+  /* «Código» a secas, en un campo de un renglón: es de los de arriba, salvo que algo del campo diga que es de otra cosa. */
+  var CODIGO_SOLO = /\b(?:codigos?|codes?)\b/, POR_SMS = /\b(?:sms|mensaje de texto|text message)\b/, NO_ENTRA = '(?:postal(?:es)?|zip|area|lada|pais|country|ciudad|city|producto|product|articulo|item|barras|bar|reserva|reservacion|booking|reservation|pedido|order|seguimiento|tracking|vuelo|flight|aeropuerto|airport|moneda|currency|idioma|language|referid[oa]s?|referral|cliente|customer)';
+  var CODIGO_DE_OTRA = new RegExp('\\b(?:postal|zip|postcode|cep|cupon(?:es)?|coupons?|promo\\w*|descuentos?|discounts?|(?:codigos?|codes?) (?:(?:de|del|la|el|tu|su) ){0,2}' + NO_ENTRA + '|' + NO_ENTRA + ' codes?)\\b');
+  function deUnaVez(e, v) {
+    if (DE_UNA_VEZ.test(v)) return true;
+    if (e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.tagName === 'BUTTON' || /^(submit|button|image|reset|checkbox|radio|file)$/.test((e.type || '').toLowerCase())) return false;
+    return (CODIGO_SOLO.test(v) && !CODIGO_DE_OTRA.test(v)) || (POR_SMS.test(v) && !/\b(?:telefono|celular|movil|phone|mobile)\b/.test(v));
+  }
   /* Lo que guarda o cambia algo de una cuenta (es, en, pt, fr; sin acentos): pide el sí aunque no haya ningún campo cerca. */
   var GUARDA = /\b(guardar|guarda|guarde|save|salvar|salve|salva|gravar|enregistrer|enregistrez|sauvegarder|confirmar|confirma|confirme|confirm|confirmer|confirmez|valider|validez)\b/;
   var CAMBIA = new RegExp('\\b(' + [
@@ -336,6 +352,8 @@ final class ManosAlma {
     'continuar|continua|continue|continuer|continuez|quitar|quita|quite|remove|remover|retirar|retirer|supprimer|supprimez|excluir',
     'desactivar|desactiva|desactive|deactivate|disable|turn off|desativar|desative|desactiver|desactivez|activar|activa|activate|enable|turn on|ativar|ative|activer|activez',
     'vincular|vincula|vincule|desvincular|unlink|link (?:my|your|this|account|phone|number|device)|lier|associer|associar|dissocier',
+    'sign(?![- ]?(?:in|up|on|out|off)\\b)|firmar|firma|firme|assinar|assine|signer|signez',
+    'grant|(?:dar|da|give) (?:el |un |tu |full )?(?:acceso|permisos?|access|permissions?)|conceder|concede|otorgar|otorga|connect to|conectar(?:me|se)? a|metamask|walletconnect',
     'autorizar|autoriza|autorice|autorize|authorize|authorise|allow|autoriser|autorisez|permitir|permite',
     'registrar|registrarse|registra|registre|registrate|register|sign up|registar|inscrire|inscrivez|reemplazar|reemplaza|reemplace|replace|substituir|substitua|remplacer|remplacez',
     'crear|crea|cree|create|criar|crie|creer|creez|grabar|graba|grabe|record|subir|sube|suba|upload|carregar|carregue|enviar arquivo|televerser|televersez',
@@ -425,7 +443,8 @@ final class ManosAlma {
     if (/one-time-code/.test(ac)) return 'es un código de verificación';
     if (typeof window.__almaCampoTarjeta === 'function' && window.__almaCampoTarjeta(e)) return 'es un dato de tarjeta o una contraseña';
     var pista = [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ');
-    if (SENSIBLE.test(pista) || CAMPO.test(voces(pista))) return 'parece un dato de tarjeta o una contraseña';
+    var dicho = voces(pista);
+    if (SENSIBLE.test(pista) || CAMPO.test(dicho) || deUnaVez(e, dicho)) return 'parece un dato de tarjeta o una contraseña';
     return '';
   }
   /* Campos personales tapados: de un teléfono o un correo ya escrito sale que hay uno (y las 2 últimas cifras del teléfono).
