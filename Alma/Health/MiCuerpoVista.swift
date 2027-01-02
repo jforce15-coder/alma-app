@@ -16,6 +16,7 @@ struct MiCuerpoVista: View {
     @StateObject private var m = MiCuerpoModelo()
     @Environment(\.dismiss) private var cerrar
     @Environment(\.scenePhase) private var fase
+    @Environment(\.verticalSizeClass) private var bajo
     @State private var elegidas: [PhotosPickerItem] = []
     @State private var pesoVisible = false
     @State private var borrarTodo = false
@@ -81,7 +82,14 @@ struct MiCuerpoVista: View {
 
     private var titulo: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Titulo("Mi cuerpo,", "a mi ritmo.")
+            // Hub Decisión 274: la palabra gigante es la Portada con título; su encuadre vive en PortadaSeccionReglas.
+            // Acostado en el teléfono la palabra va a un lado y la frase al otro, para que lo demás quede a la vista.
+            if bajo == .compact {
+                HStack(alignment: .center, spacing: 24) { PortadaSeccion(.body).frame(maxWidth: 300); frase }
+            } else {
+                PortadaSeccion(.body)
+                frase
+            }
             Text("\(BodySkillsReglas.aviso) \(BodySkillsReglas.privado)").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).fixedSize(horizontal: false, vertical: true)
             if m.leyendo {
                 HStack(spacing: 12) { ProgressView().tint(Tinta.tinta); Text("Leyendo tu captura…").font(Tipo.sans(14)) }.frame(height: 54)
@@ -98,6 +106,8 @@ struct MiCuerpoVista: View {
         // Lo que cambia se anuncia desde aquí: leer una captura o un aviso.
         .onChange(of: m.aviso) { _, a in if let a { UIAccessibility.post(notification: .announcement, argument: a) } }
     }
+
+    private var frase: some View { Text("Mi cuerpo, a mi ritmo.").font(Tipo.serif(28, .medium)).fixedSize(horizontal: false, vertical: true) }
 
     private func seccion<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
