@@ -3639,6 +3639,18 @@ jobs:
           if git ls-files | grep -iE '(^|/)coach[^/]*\.(png|jpe?g|webp|hei[cf]|avif|gif|mp4|mov|m4v|usd[acz]?|glb|fbx)$'; then echo "::error::El repo es público: las fotos, los videos y la figura 3D de la coach no van aquí."; exit 1; fi
           xcrun swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Cuerpo/RevisaCuerpo.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 
+      # La Portada con título (Juan, 2-ene-2027; Hub Decisión 274): una sola pieza, su tabla en un solo lugar y la letra de portada
+      # solo en la palabra gigante.
+      - name: Probar la portada con título
+        if: env.SUBIR != 'true'
+        run: |
+          [ "$(grep -E '^import ' Alma/PortadaSeccionReglas.swift | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=Alma/PortadaSeccionReglas.swift::Las reglas de la portada con título solo importan Foundation."; exit 1; }
+          if grep -rnE 'AlmaPortada|PortadaSeccionReglas\.letra\b' Alma Clubs Moments BodySkills IslaAlma --include='*.swift' | grep -vE '^Alma/PortadaSeccion(Reglas)?\.swift:' | grep .; then
+            echo "::error::La letra de portada es solo para la palabra gigante de PortadaSeccion; los demás títulos llevan la letra de Alma (Hub Decisión 266)."; exit 1
+          fi
+          test -s Alma/Recursos/Portadas/AlmaPortada-Bold.ttf && test -s Alma/Recursos/Portadas/OFL-AlmaPortada.txt || { echo "::error::Falta la letra de portada o su licencia en Alma/Recursos/Portadas."; exit 1; }
+          xcrun swiftc Alma/PortadaSeccionReglas.swift Pruebas/PortadaSeccion/main.swift -o /tmp/portada-seccion && /tmp/portada-seccion
+
       # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,
       # esté conectado con mi Health App»): peso, grasa, masa magra, altura, cintura, VO2 máx y ejercicios de Apple Salud (solo
       # lectura, con su permiso aparte), y lo que Salud no guarda, de una captura leída en el teléfono que la persona revisa. Todo
